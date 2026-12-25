@@ -1,7 +1,7 @@
 {
-    "version": "1.0.19",
+    "version": "1.0.20",
     "release_date": "2026-12-25",
-    "name": "AtharLink v1.0.19",
-    "changelog": "Analytics & Audit Log Release: Fixed period filtering for imported initial_clicks, added Custom Date Range, period-aware click exports, KPI trend badges, tamper-evident audit log hash chaining, API/CLI actor attribution, date filtering and UI refinements in Audit Logs, and removed destructive web log clear/prune actions.",
+    "name": "AtharLink v1.0.20",
+    "changelog": "Audit Log UI Polish: Contained audit table overflow within card bounds, prevented timestamp/button wrapping, widened search input, and formatted boolean setting diffs as Enabled/Disabled.",
     "min_php": "8.2"
 }

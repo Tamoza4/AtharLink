@@ -151,17 +151,17 @@ $getActionBadge = function (string $action): array {
 </div>
 
 <!-- Audit Logs Table (Tamoza Glass Container) -->
-<div class="tamoza-table-container">
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+<div class="tamoza-table-container" style="overflow: hidden !important;">
+    <div class="table-responsive" style="overflow-x: auto !important; overflow-y: hidden !important;">
+        <table class="table table-hover align-middle mb-0 w-100">
             <thead>
                 <tr>
-                    <th style="min-width: 155px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
-                    <th style="min-width: 120px;"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
-                    <th style="min-width: 140px;"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
+                    <th style="min-width: 140px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
+                    <th style="min-width: 100px;"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
+                    <th style="min-width: 125px;"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
                     <th><?= Helpers::e(I18n::t('col_log_description')) ?></th>
-                    <th style="min-width: 150px;"><?= Helpers::e(I18n::t('col_log_ip')) ?></th>
-                    <th class="text-end" style="min-width: 100px;"><?= Helpers::e(I18n::t('col_log_details_btn')) ?></th>
+                    <th style="min-width: 135px;"><?= Helpers::e(I18n::t('col_log_ip')) ?></th>
+                    <th class="text-end" style="min-width: 90px;"><?= Helpers::e(I18n::t('col_log_details_btn')) ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -221,12 +221,22 @@ $getActionBadge = function (string $action): array {
                                 </div>
                                 <?php if (!empty($detailsArr['changes']) && is_array($detailsArr['changes'])): ?>
                                     <div class="d-flex flex-wrap gap-2 mt-2">
-                                        <?php foreach ($detailsArr['changes'] as $fKey => $chg): ?>
+                                        <?php foreach ($detailsArr['changes'] as $fKey => $chg):
+                                            $oldRaw = $chg['old'] ?? '';
+                                            $newRaw = $chg['new'] ?? '';
+                                            if (in_array((string)$fKey, ['guest_redirect_enabled', 'is_active'], true)) {
+                                                $oldDisplay = ((string)$oldRaw === '1' || $oldRaw === true) ? I18n::t('state_enabled') : (((string)$oldRaw === '0' || $oldRaw === false) ? I18n::t('state_disabled') : (string)$oldRaw);
+                                                $newDisplay = ((string)$newRaw === '1' || $newRaw === true) ? I18n::t('state_enabled') : (((string)$newRaw === '0' || $newRaw === false) ? I18n::t('state_disabled') : (string)$newRaw);
+                                            } else {
+                                                $oldDisplay = ($oldRaw !== '' && $oldRaw !== null) ? (string)$oldRaw : '—';
+                                                $newDisplay = ($newRaw !== '' && $newRaw !== null) ? (string)$newRaw : '—';
+                                            }
+                                        ?>
                                             <div class="d-inline-flex align-items-center gap-1.5 p-1 px-2 rounded-2 bg-body-tertiary border border-secondary-subtle small">
                                                 <strong class="text-body smaller"><?= Helpers::e(I18n::t('field_' . $fKey) !== 'field_' . $fKey ? I18n::t('field_' . $fKey) : ($chg['field'] ?? $fKey)) ?>:</strong>
-                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle text-decoration-line-through font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 130px;" title="<?= Helpers::e((string)($chg['old'] ?? '')) ?>"><?= Helpers::e((string)($chg['old'] ?? '—')) ?></span>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle text-decoration-line-through font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 130px;" title="<?= Helpers::e($oldDisplay) ?>"><?= Helpers::e($oldDisplay) ?></span>
                                                 <span class="text-muted smaller" style="display:inline-block; <?= I18n::getDir() === 'rtl' ? 'transform: rotate(180deg);' : '' ?>">➔</span>
-                                                <span class="badge bg-success-subtle text-success border border-success-subtle fw-bold font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 130px;" title="<?= Helpers::e((string)($chg['new'] ?? '')) ?>"><?= Helpers::e((string)($chg['new'] ?? '—')) ?></span>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle fw-bold font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 130px;" title="<?= Helpers::e($newDisplay) ?>"><?= Helpers::e($newDisplay) ?></span>
                                             </div>
                                         <?php endforeach; ?>
                                     </div>
@@ -417,8 +427,23 @@ document.addEventListener('DOMContentLoaded', function () {
         status: <?= json_encode(I18n::t('field_status')) ?>,
         password: <?= json_encode(I18n::t('field_password')) ?>,
         clickLimit: <?= json_encode(I18n::t('field_click_limit')) ?>,
-        expiresAt: <?= json_encode(I18n::t('field_expires_at')) ?>
+        expiresAt: <?= json_encode(I18n::t('field_expires_at')) ?>,
+        guestRedirectEnabled: <?= json_encode(I18n::t('field_guest_redirect_enabled')) ?>,
+        guestRedirectUrl: <?= json_encode(I18n::t('field_guest_redirect_url')) ?>,
+        adminLoginSlug: <?= json_encode(I18n::t('field_admin_login_slug')) ?>,
+        appTimezone: <?= json_encode(I18n::t('field_app_timezone')) ?>,
+        statusActive: <?= json_encode(I18n::t('state_enabled')) ?>,
+        statusDisabled: <?= json_encode(I18n::t('state_disabled')) ?>
     };
+
+    function formatDiffVal(fieldKey, val) {
+        if (val === null || val === undefined || val === '') return '—';
+        if (fieldKey === 'guest_redirect_enabled' || fieldKey === 'is_active') {
+            if (String(val) === '1' || val === true) return i18n.statusActive;
+            if (String(val) === '0' || val === false) return i18n.statusDisabled;
+        }
+        return String(val);
+    }
 
     function escapeHtml(text) {
         if (text === null || text === undefined) return '';
@@ -436,7 +461,11 @@ document.addEventListener('DOMContentLoaded', function () {
             'is_active': i18n.status,
             'password': i18n.password,
             'click_limit': i18n.clickLimit,
-            'expires_at': i18n.expiresAt
+            'expires_at': i18n.expiresAt,
+            'guest_redirect_enabled': i18n.guestRedirectEnabled,
+            'guest_redirect_url': i18n.guestRedirectUrl,
+            'admin_login_slug': i18n.adminLoginSlug,
+            'app_timezone': i18n.appTimezone
         };
         return keyMap[key] || defaultTitle || key;
     }
@@ -508,7 +537,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <div class="tamoza-diff-box">
                                     <div class="smaller text-secondary fw-semibold mb-1">${escapeHtml(i18n.before)}:</div>
                                     <div class="tamoza-diff-val is-old">
-                                        <span class="text-decoration-line-through">${escapeHtml(item.oldVal !== null && item.oldVal !== undefined && item.oldVal !== '' ? String(item.oldVal) : '—')}</span>
+                                        <span class="text-decoration-line-through">${escapeHtml(formatDiffVal(item.fieldKey, item.oldVal))}</span>
                                     </div>
                                 </div>
                                 <div class="tamoza-diff-arrow">
@@ -517,7 +546,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <div class="tamoza-diff-box">
                                     <div class="smaller text-success fw-semibold mb-1">${escapeHtml(i18n.after)}:</div>
                                     <div class="tamoza-diff-val is-new">
-                                        <span>${escapeHtml(item.newVal !== null && item.newVal !== undefined && item.newVal !== '' ? String(item.newVal) : '—')}</span>
+                                        <span>${escapeHtml(formatDiffVal(item.fieldKey, item.newVal))}</span>
                                     </div>
                                 </div>
                             </div>
