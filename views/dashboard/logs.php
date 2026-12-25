@@ -92,11 +92,11 @@ $getActionBadge = function (string $action): array {
 
 <!-- Filters and Search Toolbar (Tamoza Glassmorphism Card) -->
 <div class="tamoza-card p-3 mb-4">
-    <form method="GET" action="<?= Helpers::baseUrl('index.php') ?>" class="row g-3 align-items-center">
+    <form method="GET" action="<?= Helpers::baseUrl('index.php') ?>" class="row g-2 align-items-center">
         <input type="hidden" name="page" value="logs">
         
         <!-- Search Input -->
-        <div class="col-12 col-md-4 col-lg-3">
+        <div class="col-12 col-lg-4">
             <div class="tamoza-search-wrapper">
                 <span class="tamoza-search-icon"><?= Icon::get('search', '', 16) ?></span>
                 <input type="text" name="q" class="tamoza-search-input" placeholder="<?= Helpers::e(I18n::t('search_placeholder')) ?>" value="<?= Helpers::e($search) ?>">
@@ -133,18 +133,18 @@ $getActionBadge = function (string $action): array {
         </div>
 
         <!-- Date From / To -->
-        <div class="col-6 col-md-2 col-lg-2">
+        <div class="col-6 col-md-3 col-lg-2">
             <input type="date" name="from" class="form-control tamoza-input" value="<?= Helpers::e((string)$fromDate) ?>" title="<?= Helpers::e(I18n::t('date_from')) ?>" aria-label="<?= Helpers::e(I18n::t('date_from')) ?>">
         </div>
-        <div class="col-6 col-md-2 col-lg-2">
+        <div class="col-6 col-md-3 col-lg-2">
             <input type="date" name="to" class="form-control tamoza-input" value="<?= Helpers::e((string)$toDate) ?>" title="<?= Helpers::e(I18n::t('date_to')) ?>" aria-label="<?= Helpers::e(I18n::t('date_to')) ?>">
         </div>
 
         <!-- Filter & Reset Actions -->
-        <div class="col-12 col-lg-2 d-flex gap-2">
-            <button type="submit" class="btn btn-tamoza-secondary flex-grow-1"><?= Helpers::e(I18n::t('filter_btn')) ?></button>
+        <div class="col-12 col-md-2 col-lg-1 d-flex gap-1">
+            <button type="submit" class="btn btn-tamoza-secondary flex-grow-1 px-2 text-nowrap"><?= Helpers::e(I18n::t('filter_btn')) ?></button>
             <?php if ($search !== '' || $activeFilter !== '' || $fromDate !== '' || $toDate !== ''): ?>
-                <a href="<?= Helpers::baseUrl('index.php?page=logs') ?>" class="btn btn-tamoza-subtle px-3"><?= Helpers::e(I18n::t('cancel_btn')) ?></a>
+                <a href="<?= Helpers::baseUrl('index.php?page=logs') ?>" class="btn btn-tamoza-subtle px-2 text-nowrap" title="<?= Helpers::e(I18n::t('cancel_btn')) ?>">✕</a>
             <?php endif; ?>
         </div>
     </form>
@@ -156,7 +156,7 @@ $getActionBadge = function (string $action): array {
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
-                    <th style="min-width: 140px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
+                    <th style="min-width: 155px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
                     <th style="min-width: 120px;"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
                     <th style="min-width: 140px;"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
                     <th><?= Helpers::e(I18n::t('col_log_description')) ?></th>
@@ -183,7 +183,7 @@ $getActionBadge = function (string $action): array {
                     ?>
                         <tr>
                             <!-- Timestamp -->
-                            <td>
+                            <td class="text-nowrap">
                                 <div class="fw-semibold small" title="<?= Helpers::e(Helpers::formatDate($log['created_at'], 'Y-m-d H:i:s')) ?>"><?= Helpers::e(Helpers::timeAgo($log['created_at'])) ?></div>
                                 <div class="text-secondary smaller font-monospace"><?= Helpers::e(Helpers::formatDate($log['created_at'], 'Y-m-d H:i:s')) ?></div>
                             </td>
@@ -216,7 +216,7 @@ $getActionBadge = function (string $action): array {
                                     $detailsArr = json_decode($log['details'], true);
                                 }
                                 ?>
-                                <div class="small fw-semibold text-body mb-1">
+                                <div class="small fw-semibold text-body mb-1" style="overflow-wrap: anywhere;">
                                     <?= Helpers::e($log['description']) ?>
                                 </div>
                                 <?php if (!empty($detailsArr['changes']) && is_array($detailsArr['changes'])): ?>
@@ -253,10 +253,10 @@ $getActionBadge = function (string $action): array {
                             </td>
 
                             <!-- Details Modal Trigger -->
-                            <td class="text-end">
+                            <td class="text-end text-nowrap">
                                 <?php if ($hasDetails): ?>
                                     <button type="button" 
-                                            class="btn btn-sm btn-tamoza-subtle py-1 px-2.5 view-log-details-btn"
+                                            class="btn btn-sm btn-tamoza-subtle py-1 px-2.5 d-inline-flex align-items-center gap-1 text-nowrap view-log-details-btn"
                                             data-id="<?= Helpers::e((string)$log['id']) ?>"
                                             data-action="<?= Helpers::e($actLabel) ?>"
                                             data-time="<?= Helpers::e($log['created_at']) ?>"
