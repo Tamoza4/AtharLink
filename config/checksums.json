@@ -40,7 +40,7 @@
     "views/auth/login.php": "b9c13e14143c47820f3923d974a9694d9b1d39deb603d42c89cfbc0831c3e728",
     "views/dashboard/index.php": "05d4a9993f55070424ea82301dac6467365108adfbe484844c167cf90e909195",
     "views/dashboard/links.php": "23636c165ce04302ed61267433a1cafbdac1953cd41af708c13a45356b9c19dc",
-    "views/dashboard/logs.php": "dca198f6cac8af0ec74addfe8bde2028958640d40292788dd3c030900be86483",
+    "views/dashboard/logs.php": "48211c4c2fc7c5f76557d0067ec964b76ec793f91145704e6efa12f12bf8d16b",
     "views/dashboard/settings.php": "24f8392f7ab794d202ec8dff848e47d686fef84da372d8cd590acef91a861c25",
     "views/dashboard/stats.php": "2b011f876315fd35e091bbec18327ef38bac6e437224a7fa2f8854b8277f6524",
     "views/install/index.php": "0bbb9f32ebbf0dcafb447107132bcecc5b7c3aabdbbe99957902519de9fd690e",

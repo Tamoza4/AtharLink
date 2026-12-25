@@ -156,12 +156,12 @@ $getActionBadge = function (string $action): array {
         <table class="table table-hover align-middle mb-0 w-100">
             <thead>
                 <tr>
-                    <th style="min-width: 140px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
-                    <th style="min-width: 100px;"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
-                    <th style="min-width: 125px;"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
+                    <th style="min-width: 130px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
+                    <th style="min-width: 90px;"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
+                    <th style="min-width: 120px;"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
                     <th><?= Helpers::e(I18n::t('col_log_description')) ?></th>
-                    <th style="min-width: 135px;"><?= Helpers::e(I18n::t('col_log_ip')) ?></th>
-                    <th class="text-end" style="min-width: 90px;"><?= Helpers::e(I18n::t('col_log_details_btn')) ?></th>
+                    <th style="min-width: 125px;"><?= Helpers::e(I18n::t('col_log_ip')) ?></th>
+                    <th class="text-end" style="min-width: 85px;"><?= Helpers::e(I18n::t('col_log_details_btn')) ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -209,7 +209,7 @@ $getActionBadge = function (string $action): array {
                             </td>
 
                             <!-- Description & In-line Change Badges -->
-                            <td>
+                            <td style="max-width: 320px;">
                                 <?php
                                 $detailsArr = null;
                                 if (!empty($log['details'])) {
@@ -232,16 +232,16 @@ $getActionBadge = function (string $action): array {
                                                 $newDisplay = ($newRaw !== '' && $newRaw !== null) ? (string)$newRaw : '—';
                                             }
                                         ?>
-                                            <div class="d-inline-flex align-items-center gap-1.5 p-1 px-2 rounded-2 bg-body-tertiary border border-secondary-subtle small">
+                                            <div class="d-inline-flex flex-wrap align-items-center gap-1 p-1 px-2 rounded-2 bg-body-tertiary border border-secondary-subtle small mw-100">
                                                 <strong class="text-body smaller"><?= Helpers::e(I18n::t('field_' . $fKey) !== 'field_' . $fKey ? I18n::t('field_' . $fKey) : ($chg['field'] ?? $fKey)) ?>:</strong>
-                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle text-decoration-line-through font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 130px;" title="<?= Helpers::e($oldDisplay) ?>"><?= Helpers::e($oldDisplay) ?></span>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle text-decoration-line-through font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 95px;" title="<?= Helpers::e($oldDisplay) ?>"><?= Helpers::e($oldDisplay) ?></span>
                                                 <span class="text-muted smaller" style="display:inline-block; <?= I18n::getDir() === 'rtl' ? 'transform: rotate(180deg);' : '' ?>">➔</span>
-                                                <span class="badge bg-success-subtle text-success border border-success-subtle fw-bold font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 130px;" title="<?= Helpers::e($newDisplay) ?>"><?= Helpers::e($newDisplay) ?></span>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle fw-bold font-monospace px-1.5 py-0.5 text-truncate" style="max-width: 95px;" title="<?= Helpers::e($newDisplay) ?>"><?= Helpers::e($newDisplay) ?></span>
                                             </div>
                                         <?php endforeach; ?>
                                     </div>
                                 <?php elseif (!empty($detailsArr['target_url'])): ?>
-                                    <div class="small text-secondary mt-1 text-truncate" style="max-width: 380px;">
+                                    <div class="small text-secondary mt-1 text-truncate mw-100">
                                         <span class="badge bg-secondary-subtle text-secondary me-1"><?= Helpers::e(I18n::t('field_target_url')) ?></span>
                                         <span class="font-monospace smaller text-body"><?= Helpers::e($detailsArr['target_url']) ?></span>
                                     </div>
