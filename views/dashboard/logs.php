@@ -151,17 +151,35 @@ $getActionBadge = function (string $action): array {
 </div>
 
 <!-- Audit Logs Table (Tamoza Glass Container) -->
+<style>
+#auditLogsTable th,
+#auditLogsTable td {
+    padding: 12px 10px;
+}
+@media (min-width: 992px) {
+    #auditLogsTable {
+        table-layout: fixed;
+        width: 100%;
+    }
+    #auditLogsTable .col-ts { width: 15%; }
+    #auditLogsTable .col-admin { width: 10%; }
+    #auditLogsTable .col-action { width: 16%; }
+    #auditLogsTable .col-desc { width: 34%; }
+    #auditLogsTable .col-ip { width: 15%; }
+    #auditLogsTable .col-details { width: 10%; }
+}
+</style>
 <div class="tamoza-table-container" style="overflow: hidden !important;">
     <div class="table-responsive" style="overflow-x: auto !important; overflow-y: hidden !important;">
-        <table class="table table-hover align-middle mb-0 w-100">
+        <table id="auditLogsTable" class="table table-hover align-middle mb-0 w-100">
             <thead>
                 <tr>
-                    <th style="min-width: 130px;"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
-                    <th style="min-width: 90px;"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
-                    <th style="min-width: 120px;"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
-                    <th><?= Helpers::e(I18n::t('col_log_description')) ?></th>
-                    <th style="min-width: 125px;"><?= Helpers::e(I18n::t('col_log_ip')) ?></th>
-                    <th class="text-end" style="min-width: 85px;"><?= Helpers::e(I18n::t('col_log_details_btn')) ?></th>
+                    <th class="col-ts"><?= Helpers::e(I18n::t('col_log_time')) ?></th>
+                    <th class="col-admin"><?= Helpers::e(I18n::t('col_log_admin')) ?></th>
+                    <th class="col-action"><?= Helpers::e(I18n::t('col_log_action')) ?></th>
+                    <th class="col-desc"><?= Helpers::e(I18n::t('col_log_description')) ?></th>
+                    <th class="col-ip"><?= Helpers::e(I18n::t('col_log_ip')) ?></th>
+                    <th class="col-details text-end"><?= Helpers::e(I18n::t('col_log_details_btn')) ?></th>
                 </tr>
             </thead>
             <tbody>
@@ -202,14 +220,14 @@ $getActionBadge = function (string $action): array {
 
                             <!-- Action Badge -->
                             <td>
-                                <span class="badge rounded-pill d-inline-flex align-items-center gap-1 px-2.5 py-1.5 small <?= Helpers::e($badgeInfo['class']) ?>">
+                                <span class="badge rounded-pill d-inline-flex align-items-center gap-1 px-2 py-1 small mw-100 text-truncate <?= Helpers::e($badgeInfo['class']) ?>" title="<?= Helpers::e($actLabel) ?>">
                                     <?= Icon::get($badgeInfo['icon'], '', 13) ?>
-                                    <span><?= Helpers::e($actLabel) ?></span>
+                                    <span class="text-truncate"><?= Helpers::e($actLabel) ?></span>
                                 </span>
                             </td>
 
                             <!-- Description & In-line Change Badges -->
-                            <td style="max-width: 320px;">
+                            <td>
                                 <?php
                                 $detailsArr = null;
                                 if (!empty($log['details'])) {
