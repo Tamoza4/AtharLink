@@ -52,6 +52,8 @@ $method = $_SERVER['REQUEST_METHOD'];
 
 // IP Rate Limiting: 60 requests per minute
 if (RateLimiter::isLocked('api', 60, 1)) {
+    AuditLogger::setActor(null, 'api_client', 'api');
+    AuditLogger::log('api_rate_limited', 'API rate limit exceeded (60 req/min)');
     http_response_code(429);
     header('Retry-After: 60');
     Helpers::json([
@@ -115,8 +117,12 @@ if (!$apiToken) {
 
 $user = Auth::verifyApiToken($apiToken);
 if (!$user) {
+    AuditLogger::setActor(null, 'api_client', 'api');
+    AuditLogger::log('api_auth_failed', 'Invalid API Bearer token attempt');
     Helpers::json(['success' => false, 'error' => 'Unauthorized: Invalid API token.'], 401);
 }
+
+AuditLogger::setActor((int)$user['id'], (string)$user['username'], 'api');
 
 // Parse JSON body for POST/PUT requests
 $body = [];

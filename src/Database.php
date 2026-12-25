@@ -231,11 +231,26 @@ class Database
                 details TEXT NULL,
                 ip_address TEXT NULL,
                 user_agent TEXT NULL,
+                channel TEXT DEFAULT 'web',
+                severity TEXT DEFAULT 'info',
+                entry_hash TEXT NULL,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
         ");
         $pdo->exec("CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);");
         $pdo->exec("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);");
+
+        // Auto-migrate new audit_logs columns for existing installations
+        $auditCols = $pdo->query("PRAGMA table_info(audit_logs)")->fetchAll(PDO::FETCH_COLUMN, 1);
+        if (!in_array('channel', $auditCols, true)) {
+            $pdo->exec("ALTER TABLE audit_logs ADD COLUMN channel TEXT DEFAULT 'web';");
+        }
+        if (!in_array('severity', $auditCols, true)) {
+            $pdo->exec("ALTER TABLE audit_logs ADD COLUMN severity TEXT DEFAULT 'info';");
+        }
+        if (!in_array('entry_hash', $auditCols, true)) {
+            $pdo->exec("ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT NULL;");
+        }
 
         // 6. Rate Limiting Shield
         $pdo->exec("

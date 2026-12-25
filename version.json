@@ -1,7 +1,7 @@
 {
-    "version": "1.0.18",
-    "release_date": "2026-10-26",
-    "name": "AtharLink v1.0.18",
-    "changelog": "UI Polish & Craft Release: Resolved image placeholder antipattern in embed modal preview with inline SVG data URI, updated administrator profile management, and refined UI asset checksums.",
+    "version": "1.0.19",
+    "release_date": "2026-12-25",
+    "name": "AtharLink v1.0.19",
+    "changelog": "Analytics & Audit Log Release: Fixed period filtering for imported initial_clicks, added Custom Date Range, period-aware click exports, KPI trend badges, tamper-evident audit log hash chaining, API/CLI actor attribution, date filtering and UI refinements in Audit Logs, and removed destructive web log clear/prune actions.",
     "min_php": "8.2"
 }

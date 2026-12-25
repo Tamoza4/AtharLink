@@ -17,9 +17,11 @@ if (php_sapi_name() !== 'cli') {
 require_once dirname(__DIR__) . '/config/config.php';
 require_once dirname(__DIR__) . '/src/Helpers.php';
 require_once dirname(__DIR__) . '/src/Database.php';
+require_once dirname(__DIR__) . '/src/AuditLogger.php';
 require_once dirname(__DIR__) . '/src/Auth.php';
 
 use AtharLink\Database;
+use AtharLink\AuditLogger;
 
 $username = $argv[1] ?? null;
 $newPassword = $argv[2] ?? null;
@@ -60,6 +62,9 @@ try {
         WHERE id = :id
     ");
     $updateStmt->execute([':p' => $hash, ':id' => $user['id']]);
+
+    AuditLogger::setActor((int)$user['id'], (string)$user['username'], 'cli');
+    AuditLogger::log('cli_password_reset', 'Admin password reset via CLI for user: ' . $user['username'], ['username' => $user['username']]);
 
     echo "[SUCCESS] Password for administrator '{$username}' has been successfully reset!\n";
     echo "You can now log in to the dashboard with your new password.\n\n";

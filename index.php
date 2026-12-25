@@ -100,6 +100,9 @@ if (!Auth::isInstalled()) {
             ]));
             Auth::getRecoveryKey();
 
+            AuditLogger::setActor((int)($userRes['user_id'] ?? 1), $username, 'web');
+            AuditLogger::log('do_install', 'Completed initial AtharLink installation for admin: ' . $username, ['username' => $username, 'version' => APP_VERSION]);
+
             $_SESSION['flash_success'] = I18n::t('install_success');
             header('Location: ' . Helpers::baseUrl('index.php'));
             exit;
@@ -372,6 +375,7 @@ if ($action === 'reset_clicks' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($action === 'export_links') {
     $format = $_GET['format'] ?? 'csv';
     $content = LinkManager::exportLinks($format);
+    AuditLogger::log('export_links', 'Exported links in format: ' . strtoupper((string)$format), ['format' => $format]);
 
     if ($format === 'json') {
         header('Content-Type: application/json; charset=UTF-8');
@@ -389,7 +393,11 @@ if ($action === 'export_links') {
 if ($action === 'export_clicks') {
     $format = $_GET['format'] ?? 'csv';
     $linkId = isset($_GET['link_id']) ? (int)$_GET['link_id'] : null;
-    $content = LinkManager::exportClicks($linkId, $format);
+    $period = isset($_GET['period']) ? (string)$_GET['period'] : null;
+    $fromDate = isset($_GET['from']) ? (string)$_GET['from'] : null;
+    $toDate = isset($_GET['to']) ? (string)$_GET['to'] : null;
+    $content = LinkManager::exportClicks($linkId, $format, $period, $fromDate, $toDate);
+    AuditLogger::log('export_clicks', 'Exported click logs in format: ' . strtoupper((string)$format), ['format' => $format, 'link_id' => $linkId, 'period' => $period ?? 'all']);
 
     $slugSuffix = '';
     if ($linkId !== null) {
@@ -439,7 +447,9 @@ if ($action === 'get_link_report_data') {
 // Fetch Global Overview Stats for Report Card Preview
 if ($action === 'get_overview_report_data') {
     $period = $_GET['period'] ?? '30d';
-    $stats = LinkManager::getOverviewStats($period);
+    $fromDate = isset($_GET['from']) ? (string)$_GET['from'] : null;
+    $toDate = isset($_GET['to']) ? (string)$_GET['to'] : null;
+    $stats = LinkManager::getOverviewStats($period, $fromDate, $toDate);
     Helpers::json([
         'success'         => true,
         'period'          => $stats['period'],
@@ -509,6 +519,14 @@ if ($action === 'save_settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $appTimezone = 'UTC';
         }
 
+        $oldSettings = [
+            'uniqueness_hours'       => round(((int)Database::getSetting('uniqueness_window', (string)DEFAULT_UNIQUENESS_WINDOW)) / 3600, 2),
+            'guest_redirect_enabled' => Database::getSetting('guest_redirect_enabled', '0'),
+            'guest_redirect_url'     => Database::getSetting('guest_redirect_url', ''),
+            'admin_login_slug'       => Database::getSetting('admin_login_slug', 'admin'),
+            'app_timezone'           => Database::getSetting('app_timezone', 'UTC'),
+        ];
+
         Database::setSetting('uniqueness_window', (string)$seconds);
         Database::setSetting('guest_redirect_enabled', $redirectEnabled);
         Database::setSetting('guest_redirect_url', $guestRedirect);
@@ -517,12 +535,23 @@ if ($action === 'save_settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         Helpers::applyTimezone(true);
         Helpers::getTimezoneModifier(true);
 
-        AuditLogger::log('save_settings', 'Updated system settings', [
+        $newSettings = [
             'uniqueness_hours'       => $hours,
             'guest_redirect_enabled' => $redirectEnabled,
             'guest_redirect_url'     => $guestRedirect,
             'admin_login_slug'       => $adminSlug,
-            'app_timezone'           => $appTimezone
+            'app_timezone'           => $appTimezone,
+        ];
+        $settingsChanges = [];
+        foreach ($newSettings as $k => $v) {
+            if ((string)($oldSettings[$k] ?? '') !== (string)$v) {
+                $settingsChanges[$k] = ['field' => $k, 'old' => $oldSettings[$k] ?? '', 'new' => $v];
+            }
+        }
+
+        AuditLogger::log('save_settings', 'Updated system settings', [
+            'changes' => $settingsChanges,
+            'new'     => $newSettings,
         ]);
 
         $_SESSION['flash_success'] = I18n::t('settings_saved_success');
@@ -694,6 +723,7 @@ if ($action === 'diagnose_system' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         Helpers::json(['success' => false, 'message' => I18n::t('csrf_invalid')], 403);
     }
     $res = Updater::diagnoseSystem();
+    AuditLogger::log('diagnose_system', 'Ran system integrity diagnostic scan');
     Helpers::json($res);
 }
 
@@ -727,38 +757,22 @@ if ($action === 'rebuild_repair' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 
-// Prune Audit Logs (e.g. older than 30, 60, or 90 days)
-if ($action === 'prune_logs' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Helpers::verifyCsrf($_POST['csrf_token'] ?? '')) {
-        $_SESSION['flash_error'] = I18n::t('csrf_invalid');
-    } else {
-        $days = max(1, (int)($_POST['days'] ?? 60));
-        $deleted = AuditLogger::prune($days);
-        AuditLogger::log('prune_logs', 'Pruned audit logs older than ' . $days . ' days', ['deleted_count' => $deleted, 'days' => $days]);
-        $_SESSION['flash_success'] = I18n::t('logs_pruned_success', ['count' => $deleted, 'days' => $days]);
-    }
-    header('Location: ' . Helpers::baseUrl('index.php?page=logs'));
-    exit;
-}
-
-// Clear All Audit Logs
-if ($action === 'clear_logs' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Helpers::verifyCsrf($_POST['csrf_token'] ?? '')) {
-        $_SESSION['flash_error'] = I18n::t('csrf_invalid');
-    } else {
-        AuditLogger::clearAll();
-        AuditLogger::log('clear_logs', 'Cleared all audit logs');
-        $_SESSION['flash_success'] = I18n::t('logs_cleared_success');
-    }
-    header('Location: ' . Helpers::baseUrl('index.php?page=logs'));
-    exit;
-}
-
 // Export Audit Logs to CSV / JSON
 if ($action === 'export_logs') {
     $format = ($_GET['format'] ?? 'csv') === 'json' ? 'json' : 'csv';
-    $content = AuditLogger::export($format);
-    AuditLogger::log('export_logs', 'Exported audit logs in format: ' . strtoupper($format));
+    $filterAction = !empty($_GET['filter_action']) ? (string)$_GET['filter_action'] : null;
+    $search = trim((string)($_GET['q'] ?? ''));
+    $fromDate = !empty($_GET['from']) ? (string)$_GET['from'] : null;
+    $toDate = !empty($_GET['to']) ? (string)$_GET['to'] : null;
+
+    $content = AuditLogger::export($format, $filterAction, $search, $fromDate, $toDate);
+    AuditLogger::log('export_logs', 'Exported audit logs in format: ' . strtoupper($format), [
+        'format'        => $format,
+        'filter_action' => $filterAction,
+        'q'             => $search !== '' ? $search : null,
+        'from'          => $fromDate,
+        'to'            => $toDate,
+    ]);
 
     if ($format === 'json') {
         header('Content-Type: application/json; charset=UTF-8');
@@ -789,7 +803,7 @@ switch ($page) {
         $activePage = 'links';
         $pageTitle = I18n::t('stats_page_title');
         $linkId = (int)($_GET['id'] ?? 0);
-        $stats = LinkManager::getLinkStats($linkId, $_GET['period'] ?? '30d');
+        $stats = LinkManager::getLinkStats($linkId, $_GET['period'] ?? '30d', $_GET['from'] ?? null, $_GET['to'] ?? null);
 
         if (!$stats) {
             $_SESSION['flash_error'] = I18n::t('link_not_found');
@@ -807,12 +821,14 @@ switch ($page) {
         $pageTitle = I18n::t('nav_logs');
         $filterAction = !empty($_GET['filter_action']) ? (string)$_GET['filter_action'] : null;
         $search = trim((string)($_GET['q'] ?? ''));
+        $fromDate = !empty($_GET['from']) ? (string)$_GET['from'] : null;
+        $toDate = !empty($_GET['to']) ? (string)$_GET['to'] : null;
         $pageNum = max(1, (int)($_GET['p'] ?? 1));
         $perPage = 50;
-        $totalLogs = AuditLogger::countLogs($filterAction, $search);
+        $totalLogs = AuditLogger::countLogs($filterAction, $search, $fromDate, $toDate);
         $totalPages = max(1, (int)ceil($totalLogs / $perPage));
         $offset = ($pageNum - 1) * $perPage;
-        $logs = AuditLogger::getLogs($perPage, $offset, $filterAction, $search);
+        $logs = AuditLogger::getLogs($perPage, $offset, $filterAction, $search, $fromDate, $toDate);
         $distinctActions = AuditLogger::getDistinctActions();
 
         require __DIR__ . '/views/layout/header.php';
@@ -832,7 +848,7 @@ switch ($page) {
     default:
         $activePage = 'overview';
         $pageTitle = I18n::t('nav_overview');
-        $stats = LinkManager::getOverviewStats($_GET['period'] ?? '30d');
+        $stats = LinkManager::getOverviewStats($_GET['period'] ?? '30d', $_GET['from'] ?? null, $_GET['to'] ?? null);
         require __DIR__ . '/views/layout/header.php';
         require __DIR__ . '/views/dashboard/index.php';
         require __DIR__ . '/views/layout/footer.php';

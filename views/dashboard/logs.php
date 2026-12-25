@@ -11,34 +11,52 @@ use AtharLink\Icon;
 
 $search = $_GET['q'] ?? '';
 $activeFilter = $_GET['filter_action'] ?? '';
+$fromDate = $_GET['from'] ?? '';
+$toDate = $_GET['to'] ?? '';
 $totalLogs = $totalLogs ?? 0;
 $pageNum = $pageNum ?? 1;
 $totalPages = $totalPages ?? 1;
 $logs = $logs ?? [];
 $distinctActions = $distinctActions ?? [];
 
+$filterQs = ($search !== '' ? '&q=' . urlencode((string)$search) : '')
+    . ($activeFilter !== '' ? '&filter_action=' . urlencode((string)$activeFilter) : '')
+    . ($fromDate !== '' ? '&from=' . urlencode((string)$fromDate) : '')
+    . ($toDate !== '' ? '&to=' . urlencode((string)$toDate) : '');
+
 // Helper function for action styling
 $getActionBadge = function (string $action): array {
     $actionMap = [
-        'login'           => ['class' => 'bg-success-subtle text-success border border-success-subtle', 'icon' => 'log-in'],
-        'login_failed'    => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'alert-triangle'],
-        'login_locked'    => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'lock'],
-        'account_locked'  => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'shield'],
-        'logout'          => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'log-out'],
-        'recovery_reset'  => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'key'],
-        'create_link'     => ['class' => 'bg-success-subtle text-success border border-success-subtle', 'icon' => 'plus'],
-        'update_link'     => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'edit'],
-        'delete_link'     => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'trash'],
-        'toggle_link'     => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'pause'],
-        'reset_clicks'    => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'refresh'],
-        'save_settings'   => ['class' => 'bg-primary-subtle text-primary border border-primary-subtle', 'icon' => 'settings'],
-        'regen_token'     => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'key'],
-        'download_backup' => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'download'],
-        'restore_backup'  => ['class' => 'bg-purple-subtle text-purple border border-purple-subtle', 'icon' => 'database'],
-        'apply_update'    => ['class' => 'bg-success-subtle text-success border border-success-subtle', 'icon' => 'rocket'],
-        'rebuild_repair'  => ['class' => 'bg-primary-subtle text-primary border border-primary-subtle', 'icon' => 'refresh'],
-        'prune_logs'      => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'filter'],
-        'clear_logs'      => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'trash'],
+        'login'              => ['class' => 'bg-success-subtle text-success border border-success-subtle', 'icon' => 'log-in'],
+        'login_failed'       => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'alert-triangle'],
+        'login_locked'       => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'lock'],
+        'login_locked_ip'    => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'shield'],
+        'account_locked'     => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'shield'],
+        'logout'             => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'log-out'],
+        'recovery_reset'     => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'key'],
+        'recovery_failed'    => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'alert-triangle'],
+        'recovery_locked'    => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'lock'],
+        'cli_password_reset' => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'key'],
+        'api_auth_failed'    => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'shield'],
+        'api_rate_limited'   => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'alert-triangle'],
+        'do_install'         => ['class' => 'bg-primary-subtle text-primary border border-primary-subtle', 'icon' => 'rocket'],
+        'create_link'        => ['class' => 'bg-success-subtle text-success border border-success-subtle', 'icon' => 'plus'],
+        'update_link'        => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'edit'],
+        'delete_link'        => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'trash'],
+        'toggle_link'        => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'pause'],
+        'reset_clicks'       => ['class' => 'bg-warning-subtle text-warning border border-warning-subtle', 'icon' => 'refresh'],
+        'save_settings'      => ['class' => 'bg-primary-subtle text-primary border border-primary-subtle', 'icon' => 'settings'],
+        'regen_token'        => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'key'],
+        'download_backup'    => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'download'],
+        'restore_backup'     => ['class' => 'bg-primary-subtle text-primary border border-primary-subtle', 'icon' => 'database'],
+        'apply_update'       => ['class' => 'bg-success-subtle text-success border border-success-subtle', 'icon' => 'rocket'],
+        'rebuild_repair'     => ['class' => 'bg-primary-subtle text-primary border border-primary-subtle', 'icon' => 'refresh'],
+        'diagnose_system'    => ['class' => 'bg-info-subtle text-info border border-info-subtle', 'icon' => 'activity'],
+        'export_logs'        => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'download'],
+        'export_links'       => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'download'],
+        'export_clicks'      => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'download'],
+        'prune_logs'         => ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'filter'],
+        'clear_logs'         => ['class' => 'bg-danger-subtle text-danger border border-danger-subtle', 'icon' => 'trash'],
     ];
 
     return $actionMap[$action] ?? ['class' => 'bg-secondary-subtle text-secondary border border-secondary-subtle', 'icon' => 'activity'];
@@ -65,22 +83,10 @@ $getActionBadge = function (string $action): array {
                 <span><?= Helpers::e(I18n::t('export_data')) ?></span>
             </button>
             <ul class="dropdown-menu shadow border-0 py-2">
-                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_logs&format=csv') ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_logs_csv')) ?></a></li>
-                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_logs&format=json') ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_logs_json')) ?></a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_logs&format=csv' . $filterQs) ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_logs_csv')) ?></a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_logs&format=json' . $filterQs) ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_logs_json')) ?></a></li>
             </ul>
         </div>
-
-        <!-- Prune Logs Button -->
-        <button type="button" class="btn btn-tamoza-secondary d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#pruneLogsModal">
-            <?= Icon::get('filter', '', 16) ?>
-            <span><?= Helpers::e(I18n::t('prune_logs_btn')) ?></span>
-        </button>
-
-        <!-- Clear All Logs Button -->
-        <button type="button" class="btn btn-tamoza-subtle text-danger d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#clearLogsModal">
-            <?= Icon::get('trash', '', 16) ?>
-            <span class="d-none d-sm-inline"><?= Helpers::e(I18n::t('clear_all_logs_btn')) ?></span>
-        </button>
     </div>
 </div>
 
@@ -90,7 +96,7 @@ $getActionBadge = function (string $action): array {
         <input type="hidden" name="page" value="logs">
         
         <!-- Search Input -->
-        <div class="col-12 col-md-5 col-lg-5">
+        <div class="col-12 col-md-4 col-lg-3">
             <div class="tamoza-search-wrapper">
                 <span class="tamoza-search-icon"><?= Icon::get('search', '', 16) ?></span>
                 <input type="text" name="q" class="tamoza-search-input" placeholder="<?= Helpers::e(I18n::t('search_placeholder')) ?>" value="<?= Helpers::e($search) ?>">
@@ -98,15 +104,18 @@ $getActionBadge = function (string $action): array {
         </div>
 
         <!-- Action Filter Dropdown -->
-        <div class="col-12 col-md-4 col-lg-4">
+        <div class="col-12 col-md-4 col-lg-3">
             <select name="filter_action" class="form-select tamoza-input">
                 <option value=""><?= Helpers::e(I18n::t('action_all')) ?></option>
                 <?php
                 $knownActions = [
-                    'login', 'login_failed', 'login_locked', 'account_locked', 'logout', 'recovery_reset',
+                    'login', 'login_failed', 'login_locked', 'login_locked_ip', 'account_locked', 'logout',
+                    'recovery_reset', 'recovery_failed', 'recovery_locked', 'cli_password_reset',
+                    'api_auth_failed', 'api_rate_limited', 'do_install',
                     'create_link', 'update_link', 'delete_link', 'toggle_link', 'reset_clicks',
                     'save_settings', 'regen_token', 'download_backup', 'restore_backup',
-                    'apply_update', 'rebuild_repair', 'prune_logs', 'clear_logs'
+                    'apply_update', 'rebuild_repair', 'diagnose_system',
+                    'export_logs', 'export_links', 'export_clicks', 'prune_logs', 'clear_logs'
                 ];
                 $allActions = array_unique(array_merge($knownActions, $distinctActions));
                 sort($allActions);
@@ -123,10 +132,18 @@ $getActionBadge = function (string $action): array {
             </select>
         </div>
 
+        <!-- Date From / To -->
+        <div class="col-6 col-md-2 col-lg-2">
+            <input type="date" name="from" class="form-control tamoza-input" value="<?= Helpers::e((string)$fromDate) ?>" title="<?= Helpers::e(I18n::t('date_from')) ?>" aria-label="<?= Helpers::e(I18n::t('date_from')) ?>">
+        </div>
+        <div class="col-6 col-md-2 col-lg-2">
+            <input type="date" name="to" class="form-control tamoza-input" value="<?= Helpers::e((string)$toDate) ?>" title="<?= Helpers::e(I18n::t('date_to')) ?>" aria-label="<?= Helpers::e(I18n::t('date_to')) ?>">
+        </div>
+
         <!-- Filter & Reset Actions -->
-        <div class="col-12 col-md-3 col-lg-3 d-flex gap-2">
+        <div class="col-12 col-lg-2 d-flex gap-2">
             <button type="submit" class="btn btn-tamoza-secondary flex-grow-1"><?= Helpers::e(I18n::t('filter_btn')) ?></button>
-            <?php if ($search !== '' || $activeFilter !== ''): ?>
+            <?php if ($search !== '' || $activeFilter !== '' || $fromDate !== '' || $toDate !== ''): ?>
                 <a href="<?= Helpers::baseUrl('index.php?page=logs') ?>" class="btn btn-tamoza-subtle px-3"><?= Helpers::e(I18n::t('cancel_btn')) ?></a>
             <?php endif; ?>
         </div>
@@ -167,16 +184,20 @@ $getActionBadge = function (string $action): array {
                         <tr>
                             <!-- Timestamp -->
                             <td>
-                                <div class="fw-semibold small"><?= Helpers::e(Helpers::formatDate($log['created_at'], 'Y-m-d')) ?></div>
-                                <div class="text-secondary smaller font-monospace"><?= Helpers::e(Helpers::formatDate($log['created_at'], 'H:i:s')) ?></div>
+                                <div class="fw-semibold small" title="<?= Helpers::e(Helpers::formatDate($log['created_at'], 'Y-m-d H:i:s')) ?>"><?= Helpers::e(Helpers::timeAgo($log['created_at'])) ?></div>
+                                <div class="text-secondary smaller font-monospace"><?= Helpers::e(Helpers::formatDate($log['created_at'], 'Y-m-d H:i:s')) ?></div>
                             </td>
 
-                            <!-- Admin Username -->
+                            <!-- Admin Username & Channel -->
                             <td>
-                                <span class="d-inline-flex align-items-center gap-1 small fw-semibold text-secondary">
+                                <div class="d-inline-flex align-items-center gap-1 small fw-semibold text-secondary">
                                     <?= Icon::get('user', '', 14) ?>
                                     <span><?= Helpers::e($log['username'] ?: I18n::t('unknown_user')) ?></span>
-                                </span>
+                                </div>
+                                <?php $logChannel = strtoupper((string)($log['channel'] ?? 'web')); ?>
+                                <div>
+                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle font-monospace" style="font-size: 0.65rem;"><?= Helpers::e($logChannel) ?></span>
+                                </div>
                             </td>
 
                             <!-- Action Badge -->
@@ -217,14 +238,16 @@ $getActionBadge = function (string $action): array {
                                 <?php endif; ?>
                             </td>
 
-                            <!-- IP Address & User Agent -->
+                            <!-- IP Address & Parsed User Agent -->
                             <td>
                                 <div class="small font-monospace text-secondary mb-0.5">
-                                    <?= Helpers::e($log['ip_address'] ?: '127.0.0.1') ?>
+                                    <?= Helpers::e(!empty($log['ip_address']) ? $log['ip_address'] : '—') ?>
                                 </div>
-                                <?php if (!empty($log['user_agent'])): ?>
-                                    <div class="smaller text-muted text-truncate" style="max-width: 160px;" title="<?= Helpers::e($log['user_agent']) ?>">
-                                        <?= Helpers::e($log['user_agent']) ?>
+                                <?php if (!empty($log['user_agent'])):
+                                    $uaParsed = Helpers::parseUserAgent((string)$log['user_agent']);
+                                ?>
+                                    <div class="smaller text-muted text-truncate" style="max-width: 170px;" title="<?= Helpers::e($log['user_agent']) ?>">
+                                        <?= Helpers::e($uaParsed['browser'] . ' · ' . $uaParsed['platform']) ?>
                                     </div>
                                 <?php endif; ?>
                             </td>
@@ -262,10 +285,11 @@ $getActionBadge = function (string $action): array {
                 <?= Helpers::e(I18n::t('pagination_showing', ['from' => (($pageNum - 1) * 50) + 1, 'to' => min($totalLogs, $pageNum * 50), 'total' => $totalLogs])) ?>
             </span>
             <ul class="pagination pagination-sm mb-0">
+                <?php $isRtl = (I18n::getDir() === 'rtl'); ?>
                 <?php if ($pageNum > 1): ?>
                     <li class="page-item">
-                        <a class="page-link" href="<?= Helpers::baseUrl('index.php?page=logs&p=' . ($pageNum - 1) . ($search !== '' ? '&q=' . urlencode($search) : '') . ($activeFilter !== '' ? '&filter_action=' . urlencode($activeFilter) : '')) ?>">
-                            <?= Icon::get('arrow-right', '', 14) ?>
+                        <a class="page-link" href="<?= Helpers::baseUrl('index.php?page=logs&p=' . ($pageNum - 1) . $filterQs) ?>">
+                            <?= Icon::get($isRtl ? 'arrow-right' : 'arrow-left', '', 14) ?>
                         </a>
                     </li>
                 <?php endif; ?>
@@ -276,7 +300,7 @@ $getActionBadge = function (string $action): array {
                 for ($p = $startPage; $p <= $endPage; $p++): 
                 ?>
                     <li class="page-item <?= $p === $pageNum ? 'active' : '' ?>">
-                        <a class="page-link" href="<?= Helpers::baseUrl('index.php?page=logs&p=' . $p . ($search !== '' ? '&q=' . urlencode($search) : '') . ($activeFilter !== '' ? '&filter_action=' . urlencode($activeFilter) : '')) ?>">
+                        <a class="page-link" href="<?= Helpers::baseUrl('index.php?page=logs&p=' . $p . $filterQs) ?>">
                             <?= $p ?>
                         </a>
                     </li>
@@ -284,8 +308,8 @@ $getActionBadge = function (string $action): array {
 
                 <?php if ($pageNum < $totalPages): ?>
                     <li class="page-item">
-                        <a class="page-link" href="<?= Helpers::baseUrl('index.php?page=logs&p=' . ($pageNum + 1) . ($search !== '' ? '&q=' . urlencode($search) : '') . ($activeFilter !== '' ? '&filter_action=' . urlencode($activeFilter) : '')) ?>">
-                            <?= Icon::get('arrow-left', '', 14) ?>
+                        <a class="page-link" href="<?= Helpers::baseUrl('index.php?page=logs&p=' . ($pageNum + 1) . $filterQs) ?>">
+                            <?= Icon::get($isRtl ? 'arrow-left' : 'arrow-right', '', 14) ?>
                         </a>
                     </li>
                 <?php endif; ?>
@@ -356,67 +380,13 @@ $getActionBadge = function (string $action): array {
                     </div>
                 </div>
             </div>
-            <div class="modal-footer border-top border-secondary-subtle">
+            <div class="modal-footer border-top border-secondary-subtle d-flex justify-content-between">
+                <button type="button" class="btn btn-tamoza-subtle btn-sm d-inline-flex align-items-center gap-1.5" id="copyLogJsonBtn">
+                    <?= Icon::get('copy', '', 14) ?>
+                    <span><?= Helpers::e(I18n::t('copy_json_btn')) ?></span>
+                </button>
                 <button type="button" class="btn btn-tamoza-secondary px-4" data-bs-dismiss="modal"><?= Helpers::e(I18n::t('close_btn')) ?></button>
             </div>
-        </div>
-    </div>
-</div>
-
-<!-- Modal 2: Prune Logs Modal -->
-<div class="modal fade" id="pruneLogsModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content tamoza-card border-0 shadow-lg">
-            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=prune_logs') ?>">
-                <?= Helpers::csrfInput() ?>
-                <div class="modal-header border-bottom border-secondary-subtle">
-                    <div class="d-flex align-items-center gap-2">
-                        <div class="text-warning"><?= Icon::get('filter', '', 20) ?></div>
-                        <h5 class="modal-title fw-bold mb-0"><?= Helpers::e(I18n::t('prune_modal_title')) ?></h5>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <p class="text-secondary small mb-3"><?= Helpers::e(I18n::t('prune_modal_desc')) ?></p>
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold"><?= Helpers::e(I18n::t('prune_days_label')) ?></label>
-                        <select name="days" class="form-select tamoza-input">
-                            <option value="30"><?= Helpers::e(I18n::t('prune_days_30')) ?></option>
-                            <option value="60" selected><?= Helpers::e(I18n::t('prune_days_60')) ?></option>
-                            <option value="90"><?= Helpers::e(I18n::t('prune_days_90')) ?></option>
-                        </select>
-                    </div>
-                </div>
-                <div class="modal-footer border-top border-secondary-subtle">
-                    <button type="button" class="btn btn-tamoza-secondary" data-bs-dismiss="modal"><?= Helpers::e(I18n::t('cancel_btn')) ?></button>
-                    <button type="submit" class="btn btn-tamoza-primary px-4"><?= Helpers::e(I18n::t('prune_confirm_btn')) ?></button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- Modal 3: Clear All Logs Confirmation Modal -->
-<div class="modal fade" id="clearLogsModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content tamoza-card border-0 shadow-lg">
-            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=clear_logs') ?>">
-                <?= Helpers::csrfInput() ?>
-                <div class="modal-header border-bottom border-secondary-subtle">
-                    <div class="d-flex align-items-center gap-2">
-                        <div class="text-danger"><?= Icon::get('alert-triangle', '', 20) ?></div>
-                        <h5 class="modal-title fw-bold mb-0 text-danger"><?= Helpers::e(I18n::t('clear_all_logs_btn')) ?></h5>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <p class="text-secondary small mb-0"><?= Helpers::e(I18n::t('clear_logs_confirm')) ?></p>
-                </div>
-                <div class="modal-footer border-top border-secondary-subtle">
-                    <button type="button" class="btn btn-tamoza-secondary" data-bs-dismiss="modal"><?= Helpers::e(I18n::t('cancel_btn')) ?></button>
-                    <button type="submit" class="btn btn-danger px-4"><?= Helpers::e(I18n::t('delete_confirm_btn')) ?></button>
-                </div>
-            </form>
         </div>
     </div>
 </div>
@@ -557,6 +527,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 } else if (parsed.target_url) {
                     // For single target_url records (e.g. create_link, delete_link, or legacy logs)
                     summarySection.classList.remove('d-none');
+                    const safeHref = /^https?:\/\//i.test(String(parsed.target_url)) ? parsed.target_url : '#';
                     summaryContainer.innerHTML = `
                         <div class="row g-2 align-items-center">
                             <div class="col-12 col-sm-4">
@@ -565,7 +536,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             </div>
                             <div class="col-12 col-sm-8">
                                 <span class="text-secondary smaller fw-semibold d-block">${escapeHtml(i18n.targetUrl)}</span>
-                                <a href="${escapeHtml(parsed.target_url)}" target="_blank" class="font-monospace small text-primary text-break text-decoration-none d-inline-block mt-1">
+                                <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="font-monospace small text-primary text-break text-decoration-none d-inline-block mt-1">
                                     ${escapeHtml(parsed.target_url)}
                                 </a>
                             </div>
@@ -577,5 +548,19 @@ document.addEventListener('DOMContentLoaded', function () {
             detailsModal.show();
         });
     });
+
+    const copyJsonBtn = document.getElementById('copyLogJsonBtn');
+    if (copyJsonBtn) {
+        copyJsonBtn.addEventListener('click', function () {
+            const text = modalJson ? modalJson.textContent : '';
+            if (!text || !navigator.clipboard) return;
+            navigator.clipboard.writeText(text).then(() => {
+                const span = this.querySelector('span');
+                const orig = span ? span.textContent : '';
+                if (span) span.textContent = <?= json_encode(I18n::t('copied_label')) ?>;
+                setTimeout(() => { if (span) span.textContent = orig; }, 1500);
+            });
+        });
+    }
 });
 </script>

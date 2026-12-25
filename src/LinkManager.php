@@ -538,7 +538,7 @@ class LinkManager
     /**
      * Compute Global Overview Analytics for Dashboard
      */
-    public static function getOverviewStats(string $period = '30d'): array
+    public static function getOverviewStats(string $period = '30d', ?string $fromDate = null, ?string $toDate = null): array
     {
         $pdo = Database::getConnection();
 
@@ -557,7 +557,10 @@ class LinkManager
         $initialUniquesAll = (int)($linksInfo['total_initial_uniques'] ?? 0);
 
         // Compute date filter boundary
-        $filterDate = self::resolvePeriodDate($period);
+        $window = self::resolvePeriodWindow($period, $fromDate, $toDate);
+        $period = $window['period'];
+        $startDate = $window['start'];
+        $endDate = $window['end'];
 
         // 2. Click counts (in selected period & all-time)
         $clicksStmt = $pdo->prepare("
@@ -565,19 +568,39 @@ class LinkManager
                 COUNT(*) AS total_clicks,
                 COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
         ");
-        $clicksStmt->execute([':d' => $filterDate]);
+        $clicksStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $periodClicks = $clicksStmt->fetch();
 
         $allClicksStmt = $pdo->query("SELECT COUNT(*) AS total_all FROM clicks");
         $allClicks = (int)$allClicksStmt->fetchColumn() + $initialClicksAll;
 
-        $totalPeriodClicks = (int)($periodClicks['total_clicks'] ?? 0) + $initialClicksAll;
-        $uniquePeriodClicks = (int)($periodClicks['unique_clicks'] ?? 0) + $initialUniquesAll;
+        $includeInitial = ($period === 'all');
+        $rawPeriodTotal = (int)($periodClicks['total_clicks'] ?? 0);
+        $rawPeriodUnique = (int)($periodClicks['unique_clicks'] ?? 0);
+        $totalPeriodClicks = $rawPeriodTotal + ($includeInitial ? $initialClicksAll : 0);
+        $uniquePeriodClicks = $rawPeriodUnique + ($includeInitial ? $initialUniquesAll : 0);
         $avgUniqueRate = $totalPeriodClicks > 0 
             ? round(($uniquePeriodClicks / $totalPeriodClicks) * 100, 1) 
             : 0.0;
+
+        // Previous period comparison (for non-'all' periods)
+        $totalTrend = null;
+        $uniqueTrend = null;
+        if ($window['prev_start'] !== null && $window['prev_end'] !== null) {
+            $prevStmt = $pdo->prepare("
+                SELECT 
+                    COUNT(*) AS total_clicks,
+                    COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
+                FROM clicks
+                WHERE clicked_at >= :pstart AND clicked_at <= :pend
+            ");
+            $prevStmt->execute([':pstart' => $window['prev_start'], ':pend' => $window['prev_end']]);
+            $prevRow = $prevStmt->fetch();
+            $totalTrend = self::calculateTrend($rawPeriodTotal, (int)($prevRow['total_clicks'] ?? 0));
+            $uniqueTrend = self::calculateTrend($rawPeriodUnique, (int)($prevRow['unique_clicks'] ?? 0));
+        }
 
         $tzMod = Helpers::getTimezoneModifier();
 
@@ -587,17 +610,17 @@ class LinkManager
                 strftime('%H', datetime(clicked_at, :tzmod)) AS click_hour,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY click_hour
             ORDER BY count DESC
             LIMIT 1
         ");
-        $peakStmt->execute([':d' => $filterDate, ':tzmod' => $tzMod]);
+        $peakStmt->execute([':start' => $startDate, ':end' => $endDate, ':tzmod' => $tzMod]);
         $peakRow = $peakStmt->fetch();
         $peakHour = $peakRow ? sprintf('%02d:00 - %02d:00', (int)$peakRow['click_hour'], ((int)$peakRow['click_hour'] + 1) % 24) : I18n::t('not_available');
 
         // 4. Timeline Series for Chart.js
-        $timelineData = self::getTimelineSeries(null, $period);
+        $timelineData = self::getTimelineSeries(null, $period, $startDate, $endDate, $window['from'], $window['to']);
 
         // 5. Referrer Breakdown
         $refStmt = $pdo->prepare("
@@ -605,12 +628,12 @@ class LinkManager
                 COALESCE(referrer_domain, 'Direct') AS domain,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY domain
             ORDER BY count DESC
             LIMIT 6
         ");
-        $refStmt->execute([':d' => $filterDate]);
+        $refStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $referrers = $refStmt->fetchAll();
 
         // 6. Device Distribution
@@ -619,11 +642,11 @@ class LinkManager
                 device_type,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY device_type
             ORDER BY count DESC
         ");
-        $devStmt->execute([':d' => $filterDate]);
+        $devStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $devices = $devStmt->fetchAll();
 
         // 7. Operating System Distribution
@@ -632,12 +655,12 @@ class LinkManager
                 platform,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY platform
             ORDER BY count DESC
             LIMIT 5
         ");
-        $osStmt->execute([':d' => $filterDate]);
+        $osStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $platforms = $osStmt->fetchAll();
 
         // 8. Most Used Browsers Distribution
@@ -646,12 +669,12 @@ class LinkManager
                 browser,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY browser
             ORDER BY count DESC
             LIMIT 6
         ");
-        $browserStmt->execute([':d' => $filterDate]);
+        $browserStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $browsers = $browserStmt->fetchAll();
 
         // 9. 24-Hour Activity Curve (Hourly Distribution)
@@ -668,10 +691,10 @@ class LinkManager
                 CAST(strftime('%H', datetime(clicked_at, :tzmod)) AS INTEGER) AS hr,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY hr
         ");
-        $hourlyStmt->execute([':d' => $filterDate, ':tzmod' => $tzMod]);
+        $hourlyStmt->execute([':start' => $startDate, ':end' => $endDate, ':tzmod' => $tzMod]);
         $hourlyRows = $hourlyStmt->fetchAll();
         foreach ($hourlyRows as $row) {
             $hr = (int)$row['hr'];
@@ -690,10 +713,10 @@ class LinkManager
                 COALESCE(referrer_domain, '') AS domain,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY domain
         ");
-        $allRefStmt->execute([':d' => $filterDate]);
+        $allRefStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $allRefs = $allRefStmt->fetchAll();
 
         $channelCounts = [
@@ -736,12 +759,12 @@ class LinkManager
                 country_code,
                 COUNT(*) AS count
             FROM clicks
-            WHERE clicked_at >= :d
+            WHERE clicked_at >= :start AND clicked_at <= :end
             GROUP BY country_code
             ORDER BY count DESC
             LIMIT 10
         ");
-        $geoStmt->execute([':d' => $filterDate]);
+        $geoStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $countries = $geoStmt->fetchAll();
         foreach ($countries as &$c) {
             $c['country_name'] = Helpers::getCountryName($c['country_code'] ?? 'XX');
@@ -749,25 +772,33 @@ class LinkManager
         unset($c);
 
         // 12. Top Performing Links Leaderboard
+        $topTotalExpr = $includeInitial
+            ? '(COUNT(c.id) + COALESCE(l.initial_clicks, 0))'
+            : 'COUNT(c.id)';
+        $topUniqueExpr = $includeInitial
+            ? '(COALESCE(SUM(CASE WHEN c.is_unique = 1 THEN 1 ELSE 0 END), 0) + COALESCE(l.initial_unique_clicks, 0))'
+            : 'COALESCE(SUM(CASE WHEN c.is_unique = 1 THEN 1 ELSE 0 END), 0)';
+
         $topLinksStmt = $pdo->prepare("
             SELECT 
                 l.id,
                 l.slug,
                 l.title,
                 l.target_url,
-                (COUNT(c.id) + COALESCE(l.initial_clicks, 0)) AS total_clicks,
-                (COALESCE(SUM(CASE WHEN c.is_unique = 1 THEN 1 ELSE 0 END), 0) + COALESCE(l.initial_unique_clicks, 0)) AS unique_clicks
+                {$topTotalExpr} AS total_clicks,
+                {$topUniqueExpr} AS unique_clicks
             FROM links l
-            LEFT JOIN clicks c ON l.id = c.link_id AND c.clicked_at >= :d
+            LEFT JOIN clicks c ON l.id = c.link_id AND c.clicked_at >= :start AND c.clicked_at <= :end
             GROUP BY l.id
+            HAVING total_clicks > 0
             ORDER BY total_clicks DESC
             LIMIT 8
         ");
-        $topLinksStmt->execute([':d' => $filterDate]);
+        $topLinksStmt->execute([':start' => $startDate, ':end' => $endDate]);
         $topLinks = $topLinksStmt->fetchAll();
 
         // 13. Live Recent Activity Feed
-        $recentStmt = $pdo->query("
+        $recentStmt = $pdo->prepare("
             SELECT 
                 c.id,
                 c.clicked_at,
@@ -781,10 +812,12 @@ class LinkManager
                 l.title
             FROM clicks c
             JOIN links l ON c.link_id = l.id
+            WHERE c.clicked_at >= :start AND c.clicked_at <= :end
             ORDER BY c.clicked_at DESC
             LIMIT 8
         ");
-        $recentActivity = $recentStmt ? $recentStmt->fetchAll() : [];
+        $recentStmt->execute([':start' => $startDate, ':end' => $endDate]);
+        $recentActivity = $recentStmt->fetchAll();
         foreach ($recentActivity as &$act) {
             $act['country_name'] = Helpers::getCountryName($act['country_code'] ?? 'XX');
         }
@@ -797,6 +830,8 @@ class LinkManager
             'all_time_clicks'    => $allClicks,
             'unique_clicks'      => $uniquePeriodClicks,
             'avg_unique_rate'    => $avgUniqueRate,
+            'total_trend'        => $totalTrend,
+            'unique_trend'       => $uniqueTrend,
             'peak_hour'          => $peakHour,
             'timeline'           => $timelineData,
             'hourly'             => $hourlyData,
@@ -808,14 +843,16 @@ class LinkManager
             'countries'          => $countries,
             'top_links'          => $topLinks,
             'recent_activity'    => $recentActivity,
-            'period'             => $period
+            'period'             => $period,
+            'from_date'          => $window['from'],
+            'to_date'            => $window['to']
         ];
     }
 
     /**
      * Compute Granular Analytics for a Single Link
      */
-    public static function getLinkStats(int $linkId, string $period = '30d'): ?array
+    public static function getLinkStats(int $linkId, string $period = '30d', ?string $fromDate = null, ?string $toDate = null): ?array
     {
         $link = self::findById($linkId);
         if (!$link) {
@@ -823,48 +860,71 @@ class LinkManager
         }
 
         $pdo = Database::getConnection();
-        $filterDate = self::resolvePeriodDate($period);
+        $window = self::resolvePeriodWindow($period, $fromDate, $toDate);
+        $period = $window['period'];
+        $startDate = $window['start'];
+        $endDate = $window['end'];
 
         $countsStmt = $pdo->prepare("
             SELECT 
                 COUNT(*) AS total_clicks,
                 COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
             FROM clicks
-            WHERE link_id = :lid AND clicked_at >= :d
+            WHERE link_id = :lid AND clicked_at >= :start AND clicked_at <= :end
         ");
-        $countsStmt->execute([':lid' => $linkId, ':d' => $filterDate]);
+        $countsStmt->execute([':lid' => $linkId, ':start' => $startDate, ':end' => $endDate]);
         $counts = $countsStmt->fetch();
 
-        $totalClicks = (int)($counts['total_clicks'] ?? 0) + (int)($link['initial_clicks'] ?? 0);
-        $uniqueClicks = (int)($counts['unique_clicks'] ?? 0) + (int)($link['initial_unique_clicks'] ?? 0);
+        $includeInitial = ($period === 'all');
+        $rawTotal = (int)($counts['total_clicks'] ?? 0);
+        $rawUnique = (int)($counts['unique_clicks'] ?? 0);
+        $totalClicks = $rawTotal + ($includeInitial ? (int)($link['initial_clicks'] ?? 0) : 0);
+        $uniqueClicks = $rawUnique + ($includeInitial ? (int)($link['initial_unique_clicks'] ?? 0) : 0);
         $conversionRate = $totalClicks > 0 ? round(($uniqueClicks / $totalClicks) * 100, 1) : 0.0;
+
+        // Previous period comparison
+        $totalTrend = null;
+        $uniqueTrend = null;
+        if ($window['prev_start'] !== null && $window['prev_end'] !== null) {
+            $prevStmt = $pdo->prepare("
+                SELECT 
+                    COUNT(*) AS total_clicks,
+                    COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
+                FROM clicks
+                WHERE link_id = :lid AND clicked_at >= :pstart AND clicked_at <= :pend
+            ");
+            $prevStmt->execute([':lid' => $linkId, ':pstart' => $window['prev_start'], ':pend' => $window['prev_end']]);
+            $prevRow = $prevStmt->fetch();
+            $totalTrend = self::calculateTrend($rawTotal, (int)($prevRow['total_clicks'] ?? 0));
+            $uniqueTrend = self::calculateTrend($rawUnique, (int)($prevRow['unique_clicks'] ?? 0));
+        }
 
         // Referrers
         $refStmt = $pdo->prepare("
             SELECT COALESCE(referrer_domain, 'Direct') AS domain, COUNT(*) AS count
             FROM clicks
-            WHERE link_id = :lid AND clicked_at >= :d
+            WHERE link_id = :lid AND clicked_at >= :start AND clicked_at <= :end
             GROUP BY domain ORDER BY count DESC LIMIT 6
         ");
-        $refStmt->execute([':lid' => $linkId, ':d' => $filterDate]);
+        $refStmt->execute([':lid' => $linkId, ':start' => $startDate, ':end' => $endDate]);
 
         // Devices
         $devStmt = $pdo->prepare("
             SELECT device_type, COUNT(*) AS count
             FROM clicks
-            WHERE link_id = :lid AND clicked_at >= :d
+            WHERE link_id = :lid AND clicked_at >= :start AND clicked_at <= :end
             GROUP BY device_type ORDER BY count DESC
         ");
-        $devStmt->execute([':lid' => $linkId, ':d' => $filterDate]);
+        $devStmt->execute([':lid' => $linkId, ':start' => $startDate, ':end' => $endDate]);
 
         // Countries
         $geoStmt = $pdo->prepare("
             SELECT country_code, COUNT(*) AS count
             FROM clicks
-            WHERE link_id = :lid AND clicked_at >= :d
+            WHERE link_id = :lid AND clicked_at >= :start AND clicked_at <= :end
             GROUP BY country_code ORDER BY count DESC LIMIT 10
         ");
-        $geoStmt->execute([':lid' => $linkId, ':d' => $filterDate]);
+        $geoStmt->execute([':lid' => $linkId, ':start' => $startDate, ':end' => $endDate]);
         $countries = $geoStmt->fetchAll();
         foreach ($countries as &$c) {
             $c['country_name'] = Helpers::getCountryName($c['country_code'] ?? 'XX');
@@ -874,11 +934,11 @@ class LinkManager
         // Recent Click logs
         $logsStmt = $pdo->prepare("
             SELECT * FROM clicks 
-            WHERE link_id = :lid 
+            WHERE link_id = :lid AND clicked_at >= :start AND clicked_at <= :end
             ORDER BY clicked_at DESC 
             LIMIT 25
         ");
-        $logsStmt->execute([':lid' => $linkId]);
+        $logsStmt->execute([':lid' => $linkId, ':start' => $startDate, ':end' => $endDate]);
         $recentLogs = $logsStmt->fetchAll();
         foreach ($recentLogs as &$log) {
             $log['country_name'] = Helpers::getCountryName($log['country_code'] ?? 'XX');
@@ -890,56 +950,51 @@ class LinkManager
             'total_clicks'    => $totalClicks,
             'unique_clicks'   => $uniqueClicks,
             'conversion_rate' => $conversionRate,
-            'timeline'        => self::getTimelineSeries($linkId, $period),
+            'total_trend'     => $totalTrend,
+            'unique_trend'    => $uniqueTrend,
+            'timeline'        => self::getTimelineSeries($linkId, $period, $startDate, $endDate, $window['from'], $window['to']),
             'referrers'       => $refStmt->fetchAll(),
             'devices'         => $devStmt->fetchAll(),
             'countries'       => $countries,
             'recent_logs'     => $recentLogs,
-            'period'          => $period
+            'period'          => $period,
+            'from_date'       => $window['from'],
+            'to_date'         => $window['to']
         ];
     }
 
     /**
      * Build Timeline Chart Data
      */
-    private static function getTimelineSeries(?int $linkId, string $period): array
+    private static function getTimelineSeries(?int $linkId, string $period, string $startDate, string $endDate, ?string $fromDate = null, ?string $toDate = null): array
     {
         $pdo = Database::getConnection();
         $tzMod = Helpers::getTimezoneModifier();
 
-        if ($period === '24h') {
-            // Group by hour for last 24h
-            $sql = "
-                SELECT 
-                    strftime('%Y-%m-%d %H:00', datetime(clicked_at, :tzmod)) AS time_point,
-                    COUNT(*) AS total_clicks,
-                    COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
-                FROM clicks
-                WHERE clicked_at >= datetime('now', '-24 hours')
-            ";
-            if ($linkId !== null) {
-                $sql .= " AND link_id = " . (int)$linkId;
-            }
-            $sql .= " GROUP BY time_point ORDER BY time_point ASC";
-        } else {
-            // Group by day
-            $days = ($period === '7d') ? 7 : 30;
-            $sql = "
-                SELECT 
-                    strftime('%Y-%m-%d', datetime(clicked_at, :tzmod)) AS time_point,
-                    COUNT(*) AS total_clicks,
-                    COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
-                FROM clicks
-                WHERE clicked_at >= datetime('now', '-{$days} days')
-            ";
-            if ($linkId !== null) {
-                $sql .= " AND link_id = " . (int)$linkId;
-            }
-            $sql .= " GROUP BY time_point ORDER BY time_point ASC";
+        $hourlyMode = ($period === '24h') || ($period === 'custom' && $fromDate !== null && $fromDate === $toDate);
+        $fmt = $hourlyMode ? '%Y-%m-%d %H:00' : '%Y-%m-%d';
+
+        $sql = "
+            SELECT 
+                strftime('{$fmt}', datetime(clicked_at, :tzmod)) AS time_point,
+                COUNT(*) AS total_clicks,
+                COALESCE(SUM(CASE WHEN is_unique = 1 THEN 1 ELSE 0 END), 0) AS unique_clicks
+            FROM clicks
+            WHERE clicked_at >= :start AND clicked_at <= :end
+        ";
+        $params = [
+            ':tzmod' => $tzMod,
+            ':start' => $startDate,
+            ':end'   => $endDate
+        ];
+        if ($linkId !== null) {
+            $sql .= " AND link_id = :lid";
+            $params[':lid'] = $linkId;
         }
+        $sql .= " GROUP BY time_point ORDER BY time_point ASC";
 
         $stmt = $pdo->prepare($sql);
-        $stmt->execute([':tzmod' => $tzMod]);
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
 
         $labels = [];
@@ -960,16 +1015,105 @@ class LinkManager
     }
 
     /**
-     * Resolve boundary date string from period identifier
+     * Resolve boundary start/end dates and equal-length previous period window
      */
-    private static function resolvePeriodDate(string $period): string
+    private static function resolvePeriodWindow(string $period, ?string $fromDate = null, ?string $toDate = null): array
     {
+        $now = time();
+        $endNow = date('Y-m-d H:i:s', $now);
+
+        if ($period === 'custom') {
+            $validFrom = ($fromDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($fromDate))) ? trim($fromDate) : null;
+            $validTo = ($toDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($toDate))) ? trim($toDate) : null;
+
+            if ($validFrom !== null && \DateTimeImmutable::createFromFormat('Y-m-d', $validFrom)?->format('Y-m-d') !== $validFrom) {
+                $validFrom = null;
+            }
+            if ($validTo !== null && \DateTimeImmutable::createFromFormat('Y-m-d', $validTo)?->format('Y-m-d') !== $validTo) {
+                $validTo = null;
+            }
+
+            if ($validFrom !== null || $validTo !== null) {
+                $f = $validFrom ?? $validTo;
+                $t = $validTo ?? $validFrom;
+                if ($f > $t) {
+                    [$f, $t] = [$t, $f];
+                }
+                $startTs = strtotime($f . ' 00:00:00');
+                $endTs = strtotime($t . ' 23:59:59');
+                $duration = max(86399, $endTs - $startTs);
+                $prevEndTs = $startTs - 1;
+                $prevStartTs = $prevEndTs - $duration;
+
+                return [
+                    'period'     => 'custom',
+                    'from'       => $f,
+                    'to'         => $t,
+                    'start'      => date('Y-m-d H:i:s', $startTs),
+                    'end'        => date('Y-m-d H:i:s', $endTs),
+                    'prev_start' => date('Y-m-d H:i:s', $prevStartTs),
+                    'prev_end'   => date('Y-m-d H:i:s', $prevEndTs),
+                ];
+            }
+            $period = '30d';
+        }
+
         return match ($period) {
-            '24h'   => date('Y-m-d H:i:s', strtotime('-24 hours')),
-            '7d'    => date('Y-m-d 00:00:00', strtotime('-7 days')),
-            'all'   => '1970-01-01 00:00:00',
-            default => date('Y-m-d 00:00:00', strtotime('-30 days')),
+            '24h' => [
+                'period'     => '24h',
+                'from'       => null,
+                'to'         => null,
+                'start'      => date('Y-m-d H:i:s', $now - 86400),
+                'end'        => $endNow,
+                'prev_start' => date('Y-m-d H:i:s', $now - 172800),
+                'prev_end'   => date('Y-m-d H:i:s', $now - 86401),
+            ],
+            '7d' => [
+                'period'     => '7d',
+                'from'       => null,
+                'to'         => null,
+                'start'      => date('Y-m-d 00:00:00', strtotime('-7 days', $now)),
+                'end'        => $endNow,
+                'prev_start' => date('Y-m-d 00:00:00', strtotime('-14 days', $now)),
+                'prev_end'   => date('Y-m-d 23:59:59', strtotime('-8 days', $now)),
+            ],
+            'all' => [
+                'period'     => 'all',
+                'from'       => null,
+                'to'         => null,
+                'start'      => '1970-01-01 00:00:00',
+                'end'        => $endNow,
+                'prev_start' => null,
+                'prev_end'   => null,
+            ],
+            default => [
+                'period'     => '30d',
+                'from'       => null,
+                'to'         => null,
+                'start'      => date('Y-m-d 00:00:00', strtotime('-30 days', $now)),
+                'end'        => $endNow,
+                'prev_start' => date('Y-m-d 00:00:00', strtotime('-60 days', $now)),
+                'prev_end'   => date('Y-m-d 23:59:59', strtotime('-31 days', $now)),
+            ],
         };
+    }
+
+    /**
+     * Calculate percentage trend between current and previous period counts
+     */
+    private static function calculateTrend(int $current, int $previous): array
+    {
+        if ($previous === 0) {
+            if ($current === 0) {
+                return ['pct' => 0.0, 'direction' => 'flat', 'prev' => 0];
+            }
+            return ['pct' => 100.0, 'direction' => 'up', 'prev' => 0];
+        }
+
+        $pct = round((($current - $previous) / $previous) * 100, 1);
+        $direction = $pct > 0 ? 'up' : ($pct < 0 ? 'down' : 'flat');
+
+        return ['pct' => $pct, 'direction' => $direction, 'prev' => $previous];
     }
 
     /**
@@ -1022,23 +1166,39 @@ class LinkManager
     }
 
     /**
-     * Export Click Logs to CSV or JSON
+     * Export Click Logs to CSV or JSON (optionally scoped to period / custom date range)
      */
-    public static function exportClicks(?int $linkId = null, string $format = 'csv'): string
+    public static function exportClicks(?int $linkId = null, string $format = 'csv', ?string $period = null, ?string $fromDate = null, ?string $toDate = null): string
     {
         $pdo = Database::getConnection();
+
+        $where = [];
+        $params = [];
+
+        if ($linkId !== null) {
+            $where[] = 'c.link_id = :lid';
+            $params[':lid'] = $linkId;
+        }
+
+        if ($period !== null && $period !== '') {
+            $window = self::resolvePeriodWindow($period, $fromDate, $toDate);
+            $where[] = 'c.clicked_at >= :start AND c.clicked_at <= :end';
+            $params[':start'] = $window['start'];
+            $params[':end'] = $window['end'];
+        }
 
         $sql = "
             SELECT c.*, l.slug, l.title, l.target_url
             FROM clicks c
             JOIN links l ON c.link_id = l.id
         ";
-        if ($linkId !== null) {
-            $sql .= " WHERE c.link_id = " . (int)$linkId;
+        if (!empty($where)) {
+            $sql .= ' WHERE ' . implode(' AND ', $where);
         }
-        $sql .= " ORDER BY c.clicked_at DESC LIMIT 10000";
+        $sql .= ' ORDER BY c.clicked_at DESC LIMIT 10000';
 
-        $stmt = $pdo->query($sql);
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         $clicks = $stmt->fetchAll();
 
         if ($format === 'json') {

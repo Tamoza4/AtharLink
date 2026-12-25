@@ -11,7 +11,32 @@ use AtharLink\Icon;
 
 $link = $stats['link'];
 $period = $stats['period'] ?? '30d';
+$fromDate = $stats['from_date'] ?? date('Y-m-d', strtotime('-30 days'));
+$toDate = $stats['to_date'] ?? date('Y-m-d');
+$exportPeriodQs = '&period=' . urlencode($period) . ($period === 'custom' ? '&from=' . urlencode((string)$fromDate) . '&to=' . urlencode((string)$toDate) : '');
 $trackUrl = Helpers::trackingUrl($link['slug']);
+
+$renderTrendBadge = static function (?array $trend): string {
+    if ($trend === null) {
+        return '';
+    }
+    $pct = (float)$trend['pct'];
+    $dir = $trend['direction'];
+    if ($dir === 'up') {
+        $bg = 'rgba(16, 185, 129, 0.14)';
+        $color = '#10B981';
+        $prefix = '↑ +';
+    } elseif ($dir === 'down') {
+        $bg = 'rgba(239, 68, 68, 0.14)';
+        $color = '#EF4444';
+        $prefix = '↓ ';
+    } else {
+        $bg = 'rgba(100, 116, 139, 0.14)';
+        $color = '#64748B';
+        $prefix = '• ';
+    }
+    return '<span class="badge rounded-pill fw-semibold ms-1" style="background:' . $bg . ';color:' . $color . ';font-size:0.72rem;" title="' . Helpers::e(I18n::t('trend_vs_prev')) . '">' . $prefix . $pct . '%</span>';
+};
 ?>
 
 <!-- Header & Quick Actions -->
@@ -57,9 +82,26 @@ $trackUrl = Helpers::trackingUrl($link['slug']);
             <a href="<?= Helpers::baseUrl('index.php?page=stats&id=' . $link['id'] . '&period=7d') ?>" class="tamoza-segmented-btn <?= $period === '7d' ? 'active' : '' ?>"><?= I18n::t('period_7d') ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=stats&id=' . $link['id'] . '&period=30d') ?>" class="tamoza-segmented-btn <?= $period === '30d' ? 'active' : '' ?>"><?= I18n::t('period_30d') ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=stats&id=' . $link['id'] . '&period=all') ?>" class="tamoza-segmented-btn <?= $period === 'all' ? 'active' : '' ?>"><?= I18n::t('period_all') ?></a>
+            <button type="button" class="tamoza-segmented-btn <?= $period === 'custom' ? 'active' : '' ?>" onclick="var f=document.getElementById('statsCustomDateForm');f.classList.toggle('d-none');"><?= Helpers::e(I18n::t('filter_custom')) ?></button>
         </div>
     </div>
 </div>
+
+<!-- Custom Date Range Bar -->
+<form id="statsCustomDateForm" method="GET" action="<?= Helpers::baseUrl('index.php') ?>" class="tamoza-card p-3 mb-4 d-flex flex-wrap align-items-end gap-2 <?= $period === 'custom' ? '' : 'd-none' ?>">
+    <input type="hidden" name="page" value="stats">
+    <input type="hidden" name="id" value="<?= (int)$link['id'] ?>">
+    <input type="hidden" name="period" value="custom">
+    <div>
+        <label class="form-label small text-secondary mb-1"><?= Helpers::e(I18n::t('date_from')) ?></label>
+        <input type="date" name="from" class="form-control form-control-sm tamoza-input" value="<?= Helpers::e((string)$fromDate) ?>" required>
+    </div>
+    <div>
+        <label class="form-label small text-secondary mb-1"><?= Helpers::e(I18n::t('date_to')) ?></label>
+        <input type="date" name="to" class="form-control form-control-sm tamoza-input" value="<?= Helpers::e((string)$toDate) ?>" required>
+    </div>
+    <button type="submit" class="btn btn-tamoza-primary btn-sm"><?= Helpers::e(I18n::t('apply_filter')) ?></button>
+</form>
 
 <!-- KPI Cards -->
 <div class="row g-3 mb-4">
@@ -69,9 +111,12 @@ $trackUrl = Helpers::trackingUrl($link['slug']);
                 <span class="text-secondary small fw-semibold"><?= I18n::t('total_clicks_label') ?></span>
                 <div class="tamoza-stat-icon" style="background: rgba(99, 102, 241, 0.12); color: #6366F1;"><?= Icon::get('mouse-pointer') ?></div>
             </div>
-            <h2 class="fw-bold my-2" style="color: #6366F1;"><?= number_format($stats['total_clicks']) ?></h2>
+            <div class="d-flex align-items-baseline gap-1 flex-wrap my-2">
+                <h2 class="fw-bold mb-0" style="color: #6366F1;"><?= number_format($stats['total_clicks']) ?></h2>
+                <?= $renderTrendBadge($stats['total_trend'] ?? null) ?>
+            </div>
             <span class="text-secondary small"><?= I18n::t('during_period') ?></span>
-            <?php if (!empty($link['initial_clicks'])): ?>
+            <?php if ($period === 'all' && !empty($link['initial_clicks'])): ?>
                 <div class="text-secondary small mt-1"><?= I18n::t('includes_initial_clicks', ['count' => number_format($link['initial_clicks'])]) ?></div>
             <?php endif; ?>
         </div>
@@ -83,7 +128,10 @@ $trackUrl = Helpers::trackingUrl($link['slug']);
                 <span class="text-secondary small fw-semibold"><?= I18n::t('unique_clicks_label') ?></span>
                 <div class="tamoza-stat-icon" style="background: rgba(16, 185, 129, 0.12); color: #10B981;"><?= Icon::get('target') ?></div>
             </div>
-            <h2 class="fw-bold my-2" style="color: #10B981;"><?= number_format($stats['unique_clicks']) ?></h2>
+            <div class="d-flex align-items-baseline gap-1 flex-wrap my-2">
+                <h2 class="fw-bold mb-0" style="color: #10B981;"><?= number_format($stats['unique_clicks']) ?></h2>
+                <?= $renderTrendBadge($stats['unique_trend'] ?? null) ?>
+            </div>
             <span class="text-success small fw-medium"><?= I18n::t('conversion_rate_label') ?><?= $stats['conversion_rate'] ?>%</span>
         </div>
     </div>
@@ -199,8 +247,8 @@ $trackUrl = Helpers::trackingUrl($link['slug']);
                 <span><?= I18n::t('export_data') ?></span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow border-0 py-2">
-                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&link_id=' . $link['id'] . '&format=csv') ?>"><?= Icon::get('download', '', 14) ?> <?= I18n::t('export_clicks_csv_btn') ?></a></li>
-                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&link_id=' . $link['id'] . '&format=json') ?>"><?= Icon::get('download', '', 14) ?> <?= I18n::t('export_clicks_json_btn') ?></a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&link_id=' . $link['id'] . '&format=csv' . $exportPeriodQs) ?>"><?= Icon::get('download', '', 14) ?> <?= I18n::t('export_clicks_csv_btn') ?></a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&link_id=' . $link['id'] . '&format=json' . $exportPeriodQs) ?>"><?= Icon::get('download', '', 14) ?> <?= I18n::t('export_clicks_json_btn') ?></a></li>
                 <li><hr class="dropdown-divider my-1"></li>
                 <li><a class="dropdown-item text-primary d-flex align-items-center gap-2" href="javascript:void(0)" onclick="document.getElementById('exportSingleLinkImageBtn')?.click();"><?= Icon::get('image', '', 14) ?> <?= I18n::t('export_image_btn') ?></a></li>
             </ul>

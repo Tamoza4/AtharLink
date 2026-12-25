@@ -10,6 +10,31 @@ use AtharLink\I18n;
 use AtharLink\Icon;
 
 $period = $stats['period'] ?? '30d';
+$fromDate = $stats['from_date'] ?? date('Y-m-d', strtotime('-30 days'));
+$toDate = $stats['to_date'] ?? date('Y-m-d');
+$exportPeriodQs = '&period=' . urlencode($period) . ($period === 'custom' ? '&from=' . urlencode((string)$fromDate) . '&to=' . urlencode((string)$toDate) : '');
+
+$renderTrendBadge = static function (?array $trend): string {
+    if ($trend === null) {
+        return '';
+    }
+    $pct = (float)$trend['pct'];
+    $dir = $trend['direction'];
+    if ($dir === 'up') {
+        $bg = 'rgba(16, 185, 129, 0.14)';
+        $color = '#10B981';
+        $prefix = '↑ +';
+    } elseif ($dir === 'down') {
+        $bg = 'rgba(239, 68, 68, 0.14)';
+        $color = '#EF4444';
+        $prefix = '↓ ';
+    } else {
+        $bg = 'rgba(100, 116, 139, 0.14)';
+        $color = '#64748B';
+        $prefix = '• ';
+    }
+    return '<span class="badge rounded-pill fw-semibold ms-1" style="background:' . $bg . ';color:' . $color . ';font-size:0.72rem;" title="' . Helpers::e(I18n::t('trend_vs_prev')) . '">' . $prefix . $pct . '%</span>';
+};
 ?>
 
 <!-- Page Header & Period Filters -->
@@ -20,6 +45,18 @@ $period = $stats['period'] ?? '30d';
     </div>
 
     <div class="d-flex align-items-center gap-2 flex-wrap">
+        <!-- Export Clicks (Period-Aware) -->
+        <div class="dropdown">
+            <button class="btn btn-tamoza-secondary dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                <?= Icon::get('download', '', 16) ?>
+                <span><?= Helpers::e(I18n::t('export_clicks_csv_btn')) ?></span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
+                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&format=csv' . $exportPeriodQs) ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_clicks_csv')) ?></a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&format=json' . $exportPeriodQs) ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_clicks_json')) ?></a></li>
+            </ul>
+        </div>
+
         <!-- Export Summary as Image Button -->
         <button type="button" class="btn btn-tamoza-secondary d-inline-flex align-items-center gap-2" id="exportOverviewImageBtn">
             <?= Icon::get('image', '', 16) ?>
@@ -32,9 +69,25 @@ $period = $stats['period'] ?? '30d';
             <a href="<?= Helpers::baseUrl('index.php?page=overview&period=7d') ?>" class="tamoza-segmented-btn <?= $period === '7d' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_7d')) ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=overview&period=30d') ?>" class="tamoza-segmented-btn <?= $period === '30d' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_30d')) ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=overview&period=all') ?>" class="tamoza-segmented-btn <?= $period === 'all' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_all')) ?></a>
+            <button type="button" class="tamoza-segmented-btn <?= $period === 'custom' ? 'active' : '' ?>" onclick="var f=document.getElementById('overviewCustomDateForm');f.classList.toggle('d-none');"><?= Helpers::e(I18n::t('filter_custom')) ?></button>
         </div>
     </div>
 </div>
+
+<!-- Custom Date Range Bar -->
+<form id="overviewCustomDateForm" method="GET" action="<?= Helpers::baseUrl('index.php') ?>" class="tamoza-card p-3 mb-4 d-flex flex-wrap align-items-end gap-2 <?= $period === 'custom' ? '' : 'd-none' ?>">
+    <input type="hidden" name="page" value="overview">
+    <input type="hidden" name="period" value="custom">
+    <div>
+        <label class="form-label small text-secondary mb-1"><?= Helpers::e(I18n::t('date_from')) ?></label>
+        <input type="date" name="from" class="form-control form-control-sm tamoza-input" value="<?= Helpers::e((string)$fromDate) ?>" required>
+    </div>
+    <div>
+        <label class="form-label small text-secondary mb-1"><?= Helpers::e(I18n::t('date_to')) ?></label>
+        <input type="date" name="to" class="form-control form-control-sm tamoza-input" value="<?= Helpers::e((string)$toDate) ?>" required>
+    </div>
+    <button type="submit" class="btn btn-tamoza-primary btn-sm"><?= Helpers::e(I18n::t('apply_filter')) ?></button>
+</form>
 
 <!-- Overview KPI Cards (8pt Spacing, 16px Radius, Soft Shadow) -->
 <div class="row g-3 mb-4">
@@ -45,7 +98,10 @@ $period = $stats['period'] ?? '30d';
                 <span class="text-secondary small fw-semibold"><?= Helpers::e(I18n::t('kpi_total_clicks')) ?></span>
                 <div class="tamoza-stat-icon" style="background: rgba(99, 102, 241, 0.12); color: #6366F1;"><?= Icon::get('mouse-pointer') ?></div>
             </div>
-            <h2 class="fw-bold mb-1"><?= number_format($stats['total_clicks']) ?></h2>
+            <div class="d-flex align-items-baseline gap-1 flex-wrap mb-1">
+                <h2 class="fw-bold mb-0"><?= number_format($stats['total_clicks']) ?></h2>
+                <?= $renderTrendBadge($stats['total_trend'] ?? null) ?>
+            </div>
             <span class="text-secondary small"><?= Helpers::e(I18n::t('kpi_all_time')) ?>: <?= number_format($stats['all_time_clicks']) ?></span>
         </div>
     </div>
@@ -57,7 +113,10 @@ $period = $stats['period'] ?? '30d';
                 <span class="text-secondary small fw-semibold"><?= Helpers::e(I18n::t('kpi_unique_clicks')) ?></span>
                 <div class="tamoza-stat-icon" style="background: rgba(16, 185, 129, 0.12); color: #10B981;"><?= Icon::get('target') ?></div>
             </div>
-            <h2 class="fw-bold mb-1"><?= number_format($stats['unique_clicks']) ?></h2>
+            <div class="d-flex align-items-baseline gap-1 flex-wrap mb-1">
+                <h2 class="fw-bold mb-0"><?= number_format($stats['unique_clicks']) ?></h2>
+                <?= $renderTrendBadge($stats['unique_trend'] ?? null) ?>
+            </div>
             <span class="text-success small fw-medium"><?= Helpers::e(I18n::t('kpi_conversion_rate')) ?>: <?= $stats['avg_unique_rate'] ?>%</span>
         </div>
     </div>
