@@ -11,12 +11,15 @@ require_once dirname(__DIR__, 2) . '/src/Database.php';
 require_once dirname(__DIR__, 2) . '/src/Auth.php';
 require_once dirname(__DIR__, 2) . '/src/LinkManager.php';
 require_once dirname(__DIR__, 2) . '/src/RateLimiter.php';
+require_once dirname(__DIR__, 2) . '/src/AuditLogger.php';
+require_once dirname(__DIR__, 2) . '/src/I18n.php';
 
 use AtharLink\Helpers;
 use AtharLink\Auth;
 use AtharLink\LinkManager;
 use AtharLink\Database;
 use AtharLink\RateLimiter;
+use AtharLink\AuditLogger;
 
 // Set JSON headers & CORS
 header('Content-Type: application/json; charset=UTF-8');

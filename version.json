@@ -1,7 +1,7 @@
 {
-    "version": "1.0.20",
-    "release_date": "2026-12-25",
-    "name": "AtharLink v1.0.20",
-    "changelog": "Audit Log UI Polish: Contained audit table overflow within card bounds, prevented timestamp/button wrapping, widened search input, and formatted boolean setting diffs as Enabled/Disabled.",
+    "version": "1.0.21",
+    "release_date": "2026-12-29",
+    "name": "AtharLink v1.0.21",
+    "changelog": "Security & Stability Hardening: Blocked direct web access to dotfiles, LICENSE, config/, and src/ in .htaccess; fixed missing I18n and AuditLogger includes in r.php and api/v1/index.php.",
     "min_php": "8.2"
 }

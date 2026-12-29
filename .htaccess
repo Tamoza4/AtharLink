@@ -9,7 +9,15 @@
     # Suppress Server Signature
     ServerSignature Off
 
-    # Security: Deny access to sensitive files
+    # Security: Deny dotfiles (.secret_key, .recovery_key, .htaccess) and sensitive files
+    <FilesMatch "^\.">
+        Require all denied
+    </FilesMatch>
+
+    <Files "LICENSE">
+        Require all denied
+    </Files>
+
     <FilesMatch "\.(sqlite|lock|env|log|md|zip|tar|gz|bak|sql|sh)$">
         Require all denied
     </FilesMatch>
@@ -22,8 +30,8 @@
         Require all denied
     </FilesMatch>
 
-    # Block direct web access to storage and bin directories
-    RewriteRule ^(storage|bin)/ - [F,L]
+    # Block direct web access to storage, bin, config, and src directories
+    RewriteRule ^(storage|bin|config|src)/ - [F,L]
 
     # Allow direct access to existing files and directories (.well-known, robots.txt, assets, etc.)
     RewriteCond %{REQUEST_FILENAME} -f [OR]

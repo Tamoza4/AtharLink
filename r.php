@@ -9,6 +9,7 @@ require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/src/Helpers.php';
 require_once __DIR__ . '/src/Database.php';
 require_once __DIR__ . '/src/Icon.php';
+require_once __DIR__ . '/src/I18n.php';
 require_once __DIR__ . '/src/Tracker.php';
 
 use AtharLink\Helpers;
