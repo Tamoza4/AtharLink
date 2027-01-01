@@ -38,10 +38,31 @@ server {
         return 403;
     }
 
-    # Completely block access to CLI tools and scripts
+    # Completely block access to CLI tools, config, source, and views
     location ^~ /bin/ {
         deny all;
         return 403;
+    }
+
+    location ^~ /config/ {
+        deny all;
+        return 403;
+    }
+
+    location ^~ /src/ {
+        deny all;
+        return 403;
+    }
+
+    location ^~ /views/ {
+        deny all;
+        return 403;
+    }
+
+    # Allow RFC 9116 /.well-known/security.txt while blocking all other hidden files
+    location ^~ /.well-known/ {
+        allow all;
+        try_files $uri =404;
     }
 
     # Block access to hidden files and dotfiles (.git, .env, .htaccess, etc.)
@@ -76,7 +97,7 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()" always;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
-    add_header Content-Security-Policy "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self';" always;
+    # Dynamic nonce-based Content-Security-Policy is emitted per-request by config/config.php
 
     # --------------------------------------------------------------------------
     # 3. Static Asset Caching
@@ -93,6 +114,10 @@ server {
     # 4. AtharLink Routing Rules
     # --------------------------------------------------------------------------
     # Fast redirect engine
+    location ^~ /c/ {
+        rewrite ^/c/(.*)$ /r.php?slug=$1 last;
+    }
+
     location ^~ /r/ {
         rewrite ^/r/(.*)$ /r.php?slug=$1 last;
     }
@@ -118,6 +143,7 @@ server {
     # 5. PHP-FPM Execution
     # --------------------------------------------------------------------------
     location ~ \.php$ {
+        try_files $uri =404;
         include fastcgi_params;
         fastcgi_pass unix:/run/php/php8.2-fpm.sock; # Adjust to your PHP-FPM socket/port
         fastcgi_index index.php;

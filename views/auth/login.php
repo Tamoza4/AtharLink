@@ -1,16 +1,23 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Dual Language.
  */
 
 use AtharLink\Helpers;
+use AtharLink\Database;
 use AtharLink\I18n;
 use AtharLink\Icon;
 
 $lang = I18n::getLang();
 $dir = I18n::getDir();
+$loginAdminSlug = Database::getSetting('admin_login_slug', 'admin') ?: 'admin';
 ?>
 <!DOCTYPE html>
 <html lang="<?= Helpers::e($lang) ?>" dir="<?= Helpers::e($dir) ?>" data-bs-theme="dark">
@@ -29,7 +36,7 @@ $dir = I18n::getDir();
     <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css') ?>">
 
     <!-- Global Client Localization Context -->
-    <script>
+    <script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
         window.__i18n = {
             lang: <?= json_encode($lang) ?>,
             dir: <?= json_encode($dir) ?>,
@@ -98,7 +105,7 @@ $dir = I18n::getDir();
     <?php endif; ?>
 
     <!-- Login Form -->
-    <form method="POST" action="<?= Helpers::baseUrl('index.php?action=login') ?>" class="text-start">
+    <form method="POST" action="<?= Helpers::baseUrl($loginAdminSlug . '?action=login') ?>" class="text-start">
         <?= Helpers::csrfInput() ?>
 
         <div class="mb-3">
@@ -135,7 +142,7 @@ $dir = I18n::getDir();
 <div class="modal fade" id="recoveryModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content shadow border-0" style="background: #161A23 !important; border: 1px solid var(--tamoza-border); border-radius: var(--tamoza-radius-lg);">
-            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=recover_password') ?>" class="text-start">
+            <form method="POST" action="<?= Helpers::baseUrl($loginAdminSlug . '?action=recover_password') ?>" class="text-start">
                 <?= Helpers::csrfInput() ?>
                 <div class="modal-header border-0 pb-0">
                     <h5 class="modal-title fw-bold d-flex align-items-center gap-2">

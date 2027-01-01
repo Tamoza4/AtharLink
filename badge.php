@@ -10,11 +10,27 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/src/Helpers.php';
 require_once __DIR__ . '/src/Database.php';
 require_once __DIR__ . '/src/LinkManager.php';
+require_once __DIR__ . '/src/RateLimiter.php';
 
 use AtharLink\Database;
+use AtharLink\Helpers;
 use AtharLink\LinkManager;
+use AtharLink\RateLimiter;
+
+$counterLimit = Helpers::getPublicCounterRateLimit();
+if (RateLimiter::isLocked('public_counter', $counterLimit, 1)) {
+    http_response_code(429);
+    header('Retry-After: 60');
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('Access-Control-Allow-Origin: *');
+    echo '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20" role="img" aria-label="rate limited"><rect width="120" height="20" rx="4" fill="#1E293B"/><text x="60" y="14" fill="#F8FAFC" text-anchor="middle" font-family="sans-serif" font-size="11">rate limited</text></svg>';
+    exit;
+}
+RateLimiter::recordAttempt('public_counter');
 
 $slug  = trim((string)($_GET['slug'] ?? ''));
 $type  = ($_GET['type'] ?? 'unique') === 'all' ? 'all' : 'unique';

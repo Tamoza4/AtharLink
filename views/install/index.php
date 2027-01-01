@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Dual Language.
  */
@@ -36,7 +41,7 @@ $allChecksPassed = $phpVersionOk && $sqliteOk && $storageWritable;
     <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css') ?>">
 
     <!-- Global Client Localization Context -->
-    <script>
+    <script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
         window.__i18n = {
             lang: <?= json_encode($lang) ?>,
             dir: <?= json_encode($dir) ?>,

@@ -23,6 +23,7 @@ use AtharLink\I18n;
 use AtharLink\Icon;
 use AtharLink\Updater;
 use AtharLink\AuditLogger;
+use AtharLink\RateLimiter;
 
 $action = $_GET['action'] ?? '';
 $page   = $_GET['page'] ?? 'overview';
@@ -53,12 +54,14 @@ if ($action === 'toggle_lang') {
 
     $redirect = Helpers::baseUrl();
     if (!empty($_SERVER['HTTP_REFERER'])) {
-        $refHost = parse_url($_SERVER['HTTP_REFERER'], PHP_URL_HOST);
-        $currentHost = $_SERVER['HTTP_HOST'] ?? '';
-        $cleanRefHost = $refHost ? preg_replace('/:\d+$/', '', strtolower($refHost)) : null;
-        $cleanCurrentHost = preg_replace('/:\d+$/', '', strtolower($currentHost));
-        if ($cleanRefHost && $cleanRefHost === $cleanCurrentHost) {
-            $redirect = $_SERVER['HTTP_REFERER'];
+        $rawRef = (string)$_SERVER['HTTP_REFERER'];
+        if (!preg_match('/[\r\n]/', $rawRef)) {
+            $refScheme = strtolower((string)parse_url($rawRef, PHP_URL_SCHEME));
+            $refHost = parse_url($rawRef, PHP_URL_HOST);
+            $canonicalHost = parse_url($redirect, PHP_URL_HOST);
+            if (in_array($refScheme, ['http', 'https'], true) && $refHost && $canonicalHost && strtolower($refHost) === strtolower($canonicalHost)) {
+                $redirect = $rawRef;
+            }
         }
     }
 
@@ -128,18 +131,7 @@ if ($action === 'do_install') {
 // 2. PUBLIC ACTIONS (No login required)
 // ----------------------------------------------------
 
-
-
-
-
-// AJAX Live Slug Availability Check
-if ($action === 'check_slug') {
-    $slug = (string)($_GET['slug'] ?? '');
-    $isAvailable = Helpers::isValidSlug($slug) && LinkManager::isSlugAvailable($slug);
-    Helpers::json(['available' => $isAvailable]);
-}
-
-// Public Link Count Endpoint (CORS enabled, Zero token required)
+// Public Link Count Endpoint (CORS enabled, Zero token required, flexible anti-abuse rate limit)
 if ($action === 'get_count' || $action === 'public_counter') {
     header('Access-Control-Allow-Origin: *');
     header('Access-Control-Allow-Methods: GET, OPTIONS');
@@ -147,6 +139,16 @@ if ($action === 'get_count' || $action === 'public_counter') {
     if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
         exit;
     }
+
+    $counterLimit = Helpers::getPublicCounterRateLimit();
+    if (RateLimiter::isLocked('public_counter', $counterLimit, 1)) {
+        header('Retry-After: 60');
+        Helpers::json([
+            'success' => false,
+            'error'   => 'Too Many Requests: Please retry shortly.'
+        ], 429);
+    }
+    RateLimiter::recordAttempt('public_counter');
 
     $slug = trim((string)($_GET['slug'] ?? ''));
     $type = ($_GET['type'] ?? 'unique') === 'all' ? 'all' : 'unique';
@@ -176,8 +178,41 @@ if ($action === 'get_count' || $action === 'public_counter') {
     ]);
 }
 
-// Login Handling
+// Resolve custom admin entrance slug and guest redirection settings
+$requestPath = Helpers::getRequestPath();
+$adminSlug = Database::getSetting('admin_login_slug', 'admin');
+if (empty($adminSlug)) {
+    $adminSlug = 'admin';
+}
+$redirectEnabled = Database::getSetting('guest_redirect_enabled', '0') === '1';
+$guestRedirect = Database::getSetting('guest_redirect_url', '');
+$isAdminEntrance = ($requestPath === $adminSlug);
+
+$bounceGuestIfConfigured = static function () use ($redirectEnabled, $guestRedirect): void {
+    if ($redirectEnabled && !empty($guestRedirect)) {
+        $targetHost = parse_url($guestRedirect, PHP_URL_HOST);
+        $canonicalHost = parse_url(Helpers::baseUrl(), PHP_URL_HOST);
+        // Prevent redirect loop if target host matches current host
+        if ($targetHost && $canonicalHost && strtolower($targetHost) !== strtolower($canonicalHost)) {
+            header('Location: ' . $guestRedirect, true, 302);
+            exit;
+        }
+    }
+};
+
+// Login Handling (enforces custom admin_login_slug when guest redirection is enabled)
 if ($action === 'login') {
+    if (Auth::check()) {
+        header('Location: ' . Helpers::baseUrl());
+        exit;
+    }
+
+    if ($redirectEnabled && !$isAdminEntrance) {
+        $bounceGuestIfConfigured();
+        http_response_code(404);
+        exit;
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $token = $_POST['csrf_token'] ?? '';
         if (!Helpers::verifyCsrf($token)) {
@@ -198,17 +233,18 @@ if ($action === 'login') {
         }
     }
 
-    if (Auth::check()) {
-        header('Location: ' . Helpers::baseUrl());
-        exit;
-    }
-
     require __DIR__ . '/views/auth/login.php';
     exit;
 }
 
-// Emergency Password Recovery Handling
+// Emergency Password Recovery Handling (enforces custom admin_login_slug when guest redirection is enabled)
 if ($action === 'recover_password') {
+    if ($redirectEnabled && !$isAdminEntrance && !Auth::check()) {
+        $bounceGuestIfConfigured();
+        http_response_code(404);
+        exit;
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $token = $_POST['csrf_token'] ?? '';
         if (!Helpers::verifyCsrf($token)) {
@@ -223,7 +259,7 @@ if ($action === 'recover_password') {
         $res = Auth::resetPasswordWithRecoveryKey($key, $newPass);
         if ($res['success']) {
             $_SESSION['flash_success'] = $res['message'];
-            header('Location: ' . Helpers::baseUrl('index.php?action=login'));
+            header('Location: ' . Helpers::baseUrl($adminSlug));
             exit;
         } else {
             $errorMessage = $res['message'];
@@ -236,21 +272,16 @@ if ($action === 'recover_password') {
     exit;
 }
 
-// Logout Handling
+// Logout Handling (POST + valid CSRF token required to prevent Logout CSRF)
 if ($action === 'logout') {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $token = $_POST['csrf_token'] ?? '';
-        if (Helpers::verifyCsrf($token)) {
-            Auth::logout();
-            $_SESSION['flash_success'] = I18n::t('logout_success');
-        }
-    } else {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && Helpers::verifyCsrf($_POST['csrf_token'] ?? '')) {
         Auth::logout();
         $_SESSION['flash_success'] = I18n::t('logout_success');
+        header('Location: ' . Helpers::baseUrl($adminSlug));
+        exit;
     }
-    $adminSlug = Database::getSetting('admin_login_slug', 'admin');
-    if (empty($adminSlug)) $adminSlug = 'admin';
-    header('Location: ' . Helpers::baseUrl($adminSlug));
+
+    header('Location: ' . Helpers::baseUrl());
     exit;
 }
 
@@ -258,14 +289,8 @@ if ($action === 'logout') {
 // 3. AUTHENTICATION ENFORCEMENT
 // ----------------------------------------------------
 if (!Auth::check()) {
-    $requestPath = Helpers::getRequestPath();
-    $adminSlug = Database::getSetting('admin_login_slug', 'admin');
-    if (empty($adminSlug)) {
-        $adminSlug = 'admin';
-    }
-
-    // 1. If visitor requested the admin entrance slug or standard login action/page
-    if ($requestPath === $adminSlug || $action === 'login' || $page === 'login') {
+    // 1. If visitor requested the custom admin entrance slug (or standard login when guest redirect is disabled)
+    if ($isAdminEntrance || (!$redirectEnabled && ($action === 'login' || $page === 'login'))) {
         require __DIR__ . '/views/auth/login.php';
         exit;
     }
@@ -276,17 +301,7 @@ if (!Auth::check()) {
     }
 
     // 3. Check if guest homepage / unauthenticated redirection is enabled and configured
-    $redirectEnabled = Database::getSetting('guest_redirect_enabled', '0') === '1';
-    $guestRedirect = Database::getSetting('guest_redirect_url', '');
-    if ($redirectEnabled && !empty($guestRedirect)) {
-        $targetHost = parse_url($guestRedirect, PHP_URL_HOST);
-        $currentHost = $_SERVER['HTTP_HOST'] ?? '';
-        // Prevent redirect loop if target host matches current host
-        if ($targetHost && strtolower($targetHost) !== strtolower($currentHost)) {
-            header('Location: ' . $guestRedirect, true, 302);
-            exit;
-        }
-    }
+    $bounceGuestIfConfigured();
 
     // 4. Default fallback: show login page
     require __DIR__ . '/views/auth/login.php';
@@ -296,6 +311,13 @@ if (!Auth::check()) {
 // ----------------------------------------------------
 // 4. PROTECTED ACTIONS (Admin Only)
 // ----------------------------------------------------
+
+// AJAX Live Slug Availability Check (Admin Only)
+if ($action === 'check_slug') {
+    $slug = (string)($_GET['slug'] ?? '');
+    $isAvailable = Helpers::isValidSlug($slug) && LinkManager::isSlugAvailable($slug);
+    Helpers::json(['available' => $isAvailable]);
+}
 
 // Create Link
 if ($action === 'create_link' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -479,69 +501,114 @@ if ($action === 'regen_token' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Save Settings
+// Save Settings (supports modular card groups: engine, security, limits, or all)
 if ($action === 'save_settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!Helpers::verifyCsrf($_POST['csrf_token'] ?? '')) {
         $_SESSION['flash_error'] = I18n::t('csrf_invalid');
     } else {
-        $hours = max(1.0, (float)($_POST['uniqueness_hours'] ?? 24));
-        $seconds = (int)round($hours * 3600);
+        $group = (string)($_POST['settings_group'] ?? 'all');
+        $saveEngine   = ($group === 'all' || $group === 'engine');
+        $saveSecurity = ($group === 'all' || $group === 'security');
+        $saveLimits   = ($group === 'all' || $group === 'limits');
 
-        // Guest Redirection Feature (Enable Toggle + URL)
-        $redirectEnabled = !empty($_POST['guest_redirect_enabled']) ? '1' : '0';
-        $guestRedirect = isset($_POST['guest_redirect_url'])
-            ? trim((string)$_POST['guest_redirect_url'])
-            : Database::getSetting('guest_redirect_url', '');
+        $oldSettings = [];
+        $newSettings = [];
 
-        if ($redirectEnabled === '1' && !empty($guestRedirect)) {
-            if (!filter_var($guestRedirect, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $guestRedirect)) {
-                $_SESSION['flash_error'] = I18n::t('guest_redirect_invalid');
+        if ($saveEngine) {
+            $hours = max(1.0, (float)($_POST['uniqueness_hours'] ?? 24));
+            $seconds = (int)round($hours * 3600);
+
+            $appTimezone = trim((string)($_POST['app_timezone'] ?? 'UTC'));
+            if (!in_array($appTimezone, timezone_identifiers_list(), true)) {
+                $appTimezone = 'UTC';
+            }
+
+            $anonymizeVisitorIp = !empty($_POST['anonymize_visitor_ip']) ? '1' : '0';
+
+            $oldSettings['uniqueness_hours']     = round(((int)Database::getSetting('uniqueness_window', (string)DEFAULT_UNIQUENESS_WINDOW)) / 3600, 2);
+            $oldSettings['app_timezone']         = Database::getSetting('app_timezone', 'UTC');
+            $oldSettings['anonymize_visitor_ip'] = Database::getSetting('anonymize_visitor_ip', '0');
+
+            Database::setSetting('uniqueness_window', (string)$seconds);
+            Database::setSetting('app_timezone', $appTimezone);
+            Database::setSetting('anonymize_visitor_ip', $anonymizeVisitorIp);
+            Helpers::applyTimezone(true);
+            Helpers::getTimezoneModifier(true);
+
+            $newSettings['uniqueness_hours']     = $hours;
+            $newSettings['app_timezone']         = $appTimezone;
+            $newSettings['anonymize_visitor_ip'] = $anonymizeVisitorIp;
+        }
+
+        if ($saveSecurity) {
+            $redirectEnabled = !empty($_POST['guest_redirect_enabled']) ? '1' : '0';
+            $guestRedirect = isset($_POST['guest_redirect_url'])
+                ? trim((string)$_POST['guest_redirect_url'])
+                : Database::getSetting('guest_redirect_url', '');
+
+            if ($redirectEnabled === '1' && !empty($guestRedirect)) {
+                if (!filter_var($guestRedirect, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $guestRedirect)) {
+                    $_SESSION['flash_error'] = I18n::t('guest_redirect_invalid');
+                    header('Location: ' . Helpers::baseUrl('index.php?page=settings'));
+                    exit;
+                }
+            }
+
+            $adminSlug = isset($_POST['admin_login_slug'])
+                ? trim((string)$_POST['admin_login_slug'], " /\t\n\r\0\x0B")
+                : (string)(Database::getSetting('admin_login_slug', 'admin') ?? 'admin');
+            if (empty($adminSlug)) {
+                $adminSlug = 'admin';
+            }
+            $reservedSlugs = ['api', 'c', 'r', 'assets', 'storage', 'bin', 'config', 'index.php', 'r.php', 'embed.js', 'badge.php'];
+            if (!preg_match('/^[a-zA-Z0-9_-]{2,40}$/', $adminSlug) || in_array(strtolower($adminSlug), $reservedSlugs, true)) {
+                $_SESSION['flash_error'] = I18n::t('admin_slug_invalid');
                 header('Location: ' . Helpers::baseUrl('index.php?page=settings'));
                 exit;
             }
+
+            $rawAppUrl = trim((string)($_POST['app_url'] ?? ''));
+            $appUrlSetting = '';
+            if ($rawAppUrl !== '') {
+                $sanitizedAppUrl = Helpers::sanitizeCanonicalAppUrl($rawAppUrl);
+                if ($sanitizedAppUrl === null) {
+                    $_SESSION['flash_error'] = I18n::t('app_url_invalid');
+                    header('Location: ' . Helpers::baseUrl('index.php?page=settings'));
+                    exit;
+                }
+                $appUrlSetting = $sanitizedAppUrl;
+            }
+
+            $oldSettings['guest_redirect_enabled'] = Database::getSetting('guest_redirect_enabled', '0');
+            $oldSettings['guest_redirect_url']     = Database::getSetting('guest_redirect_url', '');
+            $oldSettings['admin_login_slug']       = Database::getSetting('admin_login_slug', 'admin');
+            $oldSettings['app_url']                = Database::getSetting('app_url', '');
+
+            Database::setSetting('guest_redirect_enabled', $redirectEnabled);
+            Database::setSetting('guest_redirect_url', $guestRedirect);
+            Database::setSetting('admin_login_slug', $adminSlug);
+            Database::setSetting('app_url', $appUrlSetting);
+
+            $newSettings['guest_redirect_enabled'] = $redirectEnabled;
+            $newSettings['guest_redirect_url']     = $guestRedirect;
+            $newSettings['admin_login_slug']       = $adminSlug;
+            $newSettings['app_url']                = $appUrlSetting;
         }
 
-        // Custom Admin Entrance Slug validation & saving
-        $adminSlug = trim((string)($_POST['admin_login_slug'] ?? 'admin'), " /\t\n\r\0\x0B");
-        if (empty($adminSlug)) {
-            $adminSlug = 'admin';
-        }
-        $reservedSlugs = ['api', 'c', 'r', 'assets', 'storage', 'bin', 'config', 'index.php', 'r.php', 'embed.js', 'badge.php'];
-        if (!preg_match('/^[a-zA-Z0-9_-]{2,40}$/', $adminSlug) || in_array(strtolower($adminSlug), $reservedSlugs, true)) {
-            $_SESSION['flash_error'] = I18n::t('admin_slug_invalid');
-            header('Location: ' . Helpers::baseUrl('index.php?page=settings'));
-            exit;
-        }
+        if ($saveLimits) {
+            $maxStreamMb = max(1, min(2048, (int)($_POST['max_stream_download_mb'] ?? 200)));
+            $publicRateLimit = max(10, min(5000, (int)($_POST['public_counter_rate_limit'] ?? 200)));
 
-        // Timezone validation & saving
-        $appTimezone = trim((string)($_POST['app_timezone'] ?? 'UTC'));
-        if (!in_array($appTimezone, timezone_identifiers_list(), true)) {
-            $appTimezone = 'UTC';
+            $oldSettings['max_stream_download_mb']    = Database::getSetting('max_stream_download_mb', '200');
+            $oldSettings['public_counter_rate_limit'] = Database::getSetting('public_counter_rate_limit', '200');
+
+            Database::setSetting('max_stream_download_mb', (string)$maxStreamMb);
+            Database::setSetting('public_counter_rate_limit', (string)$publicRateLimit);
+
+            $newSettings['max_stream_download_mb']    = (string)$maxStreamMb;
+            $newSettings['public_counter_rate_limit'] = (string)$publicRateLimit;
         }
 
-        $oldSettings = [
-            'uniqueness_hours'       => round(((int)Database::getSetting('uniqueness_window', (string)DEFAULT_UNIQUENESS_WINDOW)) / 3600, 2),
-            'guest_redirect_enabled' => Database::getSetting('guest_redirect_enabled', '0'),
-            'guest_redirect_url'     => Database::getSetting('guest_redirect_url', ''),
-            'admin_login_slug'       => Database::getSetting('admin_login_slug', 'admin'),
-            'app_timezone'           => Database::getSetting('app_timezone', 'UTC'),
-        ];
-
-        Database::setSetting('uniqueness_window', (string)$seconds);
-        Database::setSetting('guest_redirect_enabled', $redirectEnabled);
-        Database::setSetting('guest_redirect_url', $guestRedirect);
-        Database::setSetting('admin_login_slug', $adminSlug);
-        Database::setSetting('app_timezone', $appTimezone);
-        Helpers::applyTimezone(true);
-        Helpers::getTimezoneModifier(true);
-
-        $newSettings = [
-            'uniqueness_hours'       => $hours,
-            'guest_redirect_enabled' => $redirectEnabled,
-            'guest_redirect_url'     => $guestRedirect,
-            'admin_login_slug'       => $adminSlug,
-            'app_timezone'           => $appTimezone,
-        ];
         $settingsChanges = [];
         foreach ($newSettings as $k => $v) {
             if ((string)($oldSettings[$k] ?? '') !== (string)$v) {
@@ -550,6 +617,7 @@ if ($action === 'save_settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         AuditLogger::log('save_settings', 'Updated system settings', [
+            'group'   => $group,
             'changes' => $settingsChanges,
             'new'     => $newSettings,
         ]);
@@ -598,13 +666,15 @@ if ($action === 'restore_backup' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['flash_error'] = I18n::t('backup_upload_error');
         } else {
             $tmpPath = $_FILES['backup_file']['tmp_name'];
+            $fileSize = (int)($_FILES['backup_file']['size'] ?? 0);
+            $maxBackupBytes = 50 * 1024 * 1024; // 50 MB limit
 
-            // 1. Verify SQLite Header (SQLite format 3\000)
+            // 1. Verify file size and SQLite Header (SQLite format 3\000)
             $handle = @fopen($tmpPath, 'rb');
             $header = $handle ? fread($handle, 16) : '';
             if ($handle) fclose($handle);
 
-            if ($header !== "SQLite format 3\000") {
+            if ($fileSize <= 0 || $fileSize > $maxBackupBytes || $header !== "SQLite format 3\000") {
                 $_SESSION['flash_error'] = I18n::t('backup_invalid_format');
             } else {
                 // 2. Reject any file containing PHP executable tags
@@ -612,61 +682,124 @@ if ($action === 'restore_backup' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (preg_match('/<\?php|<\?=/i', (string)$contentSample)) {
                     $_SESSION['flash_error'] = I18n::t('backup_security_rejected');
                 } else {
-                    // 1. Capture current admin credentials so current password never gets overwritten
-                    $currentUsers = [];
-                    try {
-                        $oldPdo = Database::getConnection();
-                        $currentUsers = $oldPdo->query("SELECT * FROM users")->fetchAll(\PDO::FETCH_ASSOC);
-                        $oldPdo->exec("PRAGMA wal_checkpoint(TRUNCATE);");
-                    } catch (\Throwable) {}
-
-                    // Safe Pre-Restore Database Snapshot (Protects against accidental corruption or data loss)
-                    if (file_exists(DB_PATH)) {
-                        $preRestoreName = 'backup_pre_restore_' . date('Ymd_His') . '.sqlite';
-                        @copy(DB_PATH, STORAGE_DIR . DIRECTORY_SEPARATOR . $preRestoreName);
-                    }
-
-                    // 2. Safe restore copy
-                    @copy($tmpPath, DB_PATH);
-
-                    // 3. Automatically restore current users so password remains unchanged
-                    if (!empty($currentUsers)) {
+                    // 3. Validate uploaded SQLite file integrity & required tables in staging before replacing live DB
+                    $stagingPath = STORAGE_DIR . DIRECTORY_SEPARATOR . 'restore_staging_' . bin2hex(random_bytes(8)) . '.sqlite';
+                    $isValidSqlite = false;
+                    if (@copy($tmpPath, $stagingPath)) {
                         try {
-                            $newPdo = new \PDO('sqlite:' . DB_PATH, null, null, [
+                            $testPdo = new \PDO('sqlite:' . $stagingPath, null, null, [
                                 \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                                 \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC
                             ]);
-                            $newPdo->exec("DELETE FROM users;");
-                            $insertUserStmt = $newPdo->prepare("
-                                INSERT INTO users (id, username, password_hash, api_token, failed_login_attempts, locked_until, created_at)
-                                VALUES (:id, :username, :password_hash, :api_token, :failed_login_attempts, :locked_until, :created_at)
-                            ");
-                            foreach ($currentUsers as $u) {
-                                $insertUserStmt->execute([
-                                    ':id'                    => $u['id'],
-                                    ':username'              => $u['username'],
-                                    ':password_hash'         => $u['password_hash'],
-                                    ':api_token'             => $u['api_token'] ?? null,
-                                    ':failed_login_attempts' => $u['failed_login_attempts'] ?? 0,
-                                    ':locked_until'          => $u['locked_until'] ?? null,
-                                    ':created_at'            => $u['created_at'] ?? date('Y-m-d H:i:s')
-                                ]);
+                            $integrity = $testPdo->query('PRAGMA integrity_check;')->fetchColumn();
+                            $tables = $testPdo->query("SELECT name FROM sqlite_master WHERE type='table'")->fetchAll(\PDO::FETCH_COLUMN);
+                            $isValidSqlite = ($integrity === 'ok' && in_array('links', $tables, true));
+                            // Neutralize any untrusted github_repo override inside restored settings
+                            if ($isValidSqlite && in_array('settings', $tables, true)) {
+                                $testPdo->exec("DELETE FROM settings WHERE setting_key = 'github_repo';");
                             }
-                        } catch (\Throwable $e) {
-                            error_log('AtharLink Admin Auto-Preserve Notice: ' . $e->getMessage());
+                            $testPdo = null;
+                        } catch (\Throwable) {
+                            $isValidSqlite = false;
                         }
                     }
 
-                    // 4. Re-verify schema migrations and integrity
-                    try {
-                        Database::initSchema();
-                    } catch (\Throwable $e) {}
+                    if (!$isValidSqlite) {
+                        @unlink($stagingPath);
+                        @unlink($stagingPath . '-wal');
+                        @unlink($stagingPath . '-shm');
+                        $_SESSION['flash_error'] = I18n::t('backup_invalid_format');
+                    } else {
+                        // 4. Capture current admin credentials & Access/Redirection Security settings so they never get overwritten
+                        $currentUsers = [];
+                        $preservedSecuritySettings = [
+                            'guest_redirect_enabled' => '0',
+                            'guest_redirect_url'     => '',
+                            'admin_login_slug'       => 'admin',
+                            'app_url'                => '',
+                        ];
+                        try {
+                            $oldPdo = Database::getConnection();
+                            $currentUsers = $oldPdo->query("SELECT * FROM users")->fetchAll(\PDO::FETCH_ASSOC);
+                            $curRedirectUrl = (string)(Database::getSetting('guest_redirect_url', '') ?? '');
+                            $preservedSecuritySettings = [
+                                'guest_redirect_enabled' => (string)(Database::getSetting('guest_redirect_enabled', $curRedirectUrl !== '' ? '1' : '0') ?? '0'),
+                                'guest_redirect_url'     => $curRedirectUrl,
+                                'admin_login_slug'       => (string)(Database::getSetting('admin_login_slug', 'admin') ?? 'admin'),
+                                'app_url'                => (string)(Database::getSetting('app_url', '') ?? ''),
+                            ];
+                            $oldPdo->exec("PRAGMA wal_checkpoint(TRUNCATE);");
+                            $oldPdo = null;
+                            Database::closeConnection();
+                        } catch (\Throwable) {
+                            Database::closeConnection();
+                        }
 
-                    AuditLogger::log('restore_backup', 'Restored database from uploaded backup file (kept active credentials)', [
-                        'filename' => $_FILES['backup_file']['name'] ?? 'backup.sqlite'
-                    ]);
+                        // Safe Pre-Restore Database Snapshot (Protects against accidental corruption or data loss)
+                        if (file_exists(DB_PATH)) {
+                            $preRestoreName = 'backup_pre_restore_' . date('Ymd_His') . '.sqlite';
+                            @copy(DB_PATH, STORAGE_DIR . DIRECTORY_SEPARATOR . $preRestoreName);
+                        }
 
-                    $_SESSION['flash_success'] = I18n::t('backup_restored_success');
+                        // Remove stale WAL/SHM sidecar files before replacing DB_PATH
+                        @unlink(DB_PATH . '-wal');
+                        @unlink(DB_PATH . '-shm');
+
+                        // 5. Safe restore copy from validated staging file
+                        @copy($stagingPath, DB_PATH);
+                        @unlink($stagingPath);
+                        @unlink($stagingPath . '-wal');
+                        @unlink($stagingPath . '-shm');
+
+                        // 6. Re-open fresh connection & apply schema migrations on restored DB before re-inserting preserved records
+                        try {
+                            Database::initSchema();
+                        } catch (\Throwable $e) {
+                            error_log('AtharLink Post-Restore Schema Notice: ' . $e->getMessage());
+                        }
+
+                        // 7. Automatically preserve current admin users (password, API token, and active session_version)
+                        if (!empty($currentUsers)) {
+                            try {
+                                $newPdo = Database::getConnection();
+                                $newPdo->exec("DELETE FROM users;");
+                                $insertUserStmt = $newPdo->prepare("
+                                    INSERT INTO users (id, username, password_hash, api_token, failed_login_attempts, locked_until, session_version, created_at)
+                                    VALUES (:id, :username, :password_hash, :api_token, :failed_login_attempts, :locked_until, :session_version, :created_at)
+                                ");
+                                foreach ($currentUsers as $u) {
+                                    $insertUserStmt->execute([
+                                        ':id'                    => $u['id'],
+                                        ':username'              => $u['username'],
+                                        ':password_hash'         => $u['password_hash'],
+                                        ':api_token'             => $u['api_token'] ?? null,
+                                        ':failed_login_attempts' => $u['failed_login_attempts'] ?? 0,
+                                        ':locked_until'          => $u['locked_until'] ?? null,
+                                        ':session_version'       => max(1, (int)($u['session_version'] ?? 1)),
+                                        ':created_at'            => $u['created_at'] ?? date('Y-m-d H:i:s')
+                                    ]);
+                                }
+                            } catch (\Throwable $e) {
+                                error_log('AtharLink Admin Auto-Preserve Notice: ' . $e->getMessage());
+                            }
+                        }
+
+                        // 8. Preserve current environment's Access & Redirection Security settings
+                        try {
+                            foreach ($preservedSecuritySettings as $settingKey => $settingVal) {
+                                Database::setSetting($settingKey, $settingVal);
+                            }
+                        } catch (\Throwable $e) {
+                            error_log('AtharLink Security Settings Preserve Notice: ' . $e->getMessage());
+                        }
+
+                        AuditLogger::log('restore_backup', 'Restored database from uploaded backup file (kept active credentials and access/redirection settings)', [
+                            'filename'           => $_FILES['backup_file']['name'] ?? 'backup.sqlite',
+                            'preserved_settings' => array_keys($preservedSecuritySettings),
+                        ]);
+
+                        $_SESSION['flash_success'] = I18n::t('backup_restored_success');
+                    }
                 }
             }
         }

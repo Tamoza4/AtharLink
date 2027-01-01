@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, SF Pro & Cairo Typography, Theme Toggle Active, Full Component Set.
  */
@@ -32,7 +37,7 @@ $dir = I18n::getDir();
     <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css') ?>">
 
     <!-- Global Client-Side Localization Context -->
-    <script>
+    <script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
         window.__i18n = {
             lang: <?= json_encode($lang) ?>,
             dir: <?= json_encode($dir) ?>,
@@ -76,7 +81,7 @@ $dir = I18n::getDir();
         };
     </script>
 </head>
-<body class="<?= $lang === 'en' ? 'lang-en' : 'lang-ar' ?>">
+<body class="<?= $lang === 'en' ? 'lang-en' : 'lang-ar' ?><?= Auth::check() ? ' has-mobile-dock' : '' ?>">
 
 <?php if (Auth::check()): ?>
 <!-- Tamoza Floating Header (Safe Float Rule: 24px top & side margins) -->
@@ -149,19 +154,16 @@ $dir = I18n::getDir();
 <!-- Main Centered Content Container (1200px Max-Width) -->
 <main class="tamoza-container py-3">
     <?php if (!empty($_SESSION['flash_success'])): ?>
-        <div class="alert alert-success alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4 d-flex align-items-center gap-2" role="alert">
-            <?= Icon::get('check-circle', 'text-success', 18) ?>
-            <div><?= Helpers::e($_SESSION['flash_success']) ?></div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
-        </div>
+        <div class="d-none" data-tamoza-toast="success" data-toast-msg="<?= Helpers::e($_SESSION['flash_success']) ?>"></div>
         <?php unset($_SESSION['flash_success']); ?>
     <?php endif; ?>
 
     <?php if (!empty($_SESSION['flash_error'])): ?>
-        <div class="alert alert-danger alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4 d-flex align-items-center gap-2" role="alert">
-            <?= Icon::get('alert-triangle', 'text-danger', 18) ?>
-            <div><?= Helpers::e($_SESSION['flash_error']) ?></div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
-        </div>
+        <div class="d-none" data-tamoza-toast="error" data-toast-msg="<?= Helpers::e($_SESSION['flash_error']) ?>"></div>
         <?php unset($_SESSION['flash_error']); ?>
+    <?php endif; ?>
+
+    <?php if (!empty($_SESSION['flash_info'])): ?>
+        <div class="d-none" data-tamoza-toast="info" data-toast-msg="<?= Helpers::e($_SESSION['flash_info']) ?>"></div>
+        <?php unset($_SESSION['flash_info']); ?>
     <?php endif; ?>

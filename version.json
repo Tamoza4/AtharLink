@@ -1,7 +1,7 @@
 {
-    "version": "1.0.21",
-    "release_date": "2026-12-29",
-    "name": "AtharLink v1.0.21",
-    "changelog": "Security & Stability Hardening: Blocked direct web access to dotfiles, LICENSE, config/, and src/ in .htaccess; fixed missing I18n and AuditLogger includes in r.php and api/v1/index.php.",
+    "version": "1.0.22",
+    "release_date": "2027-01-01",
+    "name": "AtharLink v1.0.22",
+    "changelog": "Major Security Hardening & Dashboard UI Upgrade: Strict nonce-based CSP, AES-256-GCM encrypted API tokens, session invalidation on password reset, SSRF IP-pinned Force Download & Host protection, GDPR IP privacy mode, public counter rate limiting, safer backup restore preserving credentials & access settings, segmented Settings workspace, floating glass toasts, Links quick-filter strip, chart empty states, and mobile navigation dock.",
     "min_php": "8.2"
 }

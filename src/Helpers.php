@@ -9,6 +9,14 @@ namespace AtharLink;
 class Helpers
 {
     /**
+     * Get per-request CSP nonce string
+     */
+    public static function cspNonce(): string
+    {
+        return defined('CSP_NONCE') ? (string)CSP_NONCE : '';
+    }
+
+    /**
      * Escape HTML output against XSS (OWASP compliant)
      */
     public static function e(?string $value): string
@@ -40,29 +48,166 @@ class Helpers
     }
 
     /**
+     * Validate and normalize an HTTP Host value against strict RFC syntax and optional allowlist
+     */
+    public static function resolveValidatedHost(): string
+    {
+        $hostPattern = '/^(\[[a-f0-9:]+\]|[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)*)(:\d{1,5})?$/i';
+
+        $allowedList = [];
+        if (defined('ALLOWED_HOSTS') && ALLOWED_HOSTS !== '') {
+            foreach (explode(',', (string)ALLOWED_HOSTS) as $entry) {
+                $clean = strtolower(trim($entry));
+                if ($clean !== '' && preg_match($hostPattern, $clean)) {
+                    $allowedList[] = $clean;
+                }
+            }
+        }
+
+        $candidates = [];
+        if (!empty($_SERVER['HTTP_HOST'])) {
+            $candidates[] = trim((string)$_SERVER['HTTP_HOST']);
+        }
+        if (!empty($_SERVER['SERVER_NAME'])) {
+            $serverHost = trim((string)$_SERVER['SERVER_NAME']);
+            $port = isset($_SERVER['SERVER_PORT']) ? (int)$_SERVER['SERVER_PORT'] : 0;
+            if ($port > 0 && $port !== 80 && $port !== 443 && !str_contains($serverHost, ':')) {
+                $serverHost .= ':' . $port;
+            }
+            $candidates[] = $serverHost;
+        }
+
+        foreach ($candidates as $candidate) {
+            if (!preg_match($hostPattern, $candidate)) {
+                continue;
+            }
+
+            if (!empty($allowedList)) {
+                $candLower = strtolower($candidate);
+                $candNoPort = preg_replace('/:\d+$/', '', $candLower);
+                if (in_array($candLower, $allowedList, true) || in_array($candNoPort, $allowedList, true)) {
+                    return $candidate;
+                }
+                continue;
+            }
+
+            return $candidate;
+        }
+
+        if (!empty($allowedList)) {
+            return $allowedList[0];
+        }
+
+        return 'localhost';
+    }
+
+    /**
+     * Validate a canonical application URL (http/https with host, no credentials/query/fragment)
+     */
+    public static function sanitizeCanonicalAppUrl(?string $url): ?string
+    {
+        $url = trim((string)($url ?? ''));
+        if ($url === '' || preg_match('/[\r\n\0]/', $url)) {
+            return null;
+        }
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            return null;
+        }
+        $parts = parse_url($url);
+        if (!is_array($parts)) {
+            return null;
+        }
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || empty($parts['host'])) {
+            return null;
+        }
+        if (isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+            return null;
+        }
+        return rtrim($url, '/');
+    }
+
+    /**
+     * Get configured max streaming download size in bytes (DB setting > env constant > 200 MB)
+     */
+    public static function getMaxStreamDownloadBytes(): int
+    {
+        $defaultBytes = defined('MAX_STREAM_DOWNLOAD_BYTES') ? MAX_STREAM_DOWNLOAD_BYTES : (200 * 1024 * 1024);
+        if (defined('DB_PATH') && file_exists(DB_PATH)) {
+            try {
+                $dbMb = Database::getSetting('max_stream_download_mb', '');
+                if ($dbMb !== null && $dbMb !== '' && is_numeric($dbMb)) {
+                    $mb = max(1, min(2048, (int)$dbMb));
+                    return $mb * 1024 * 1024;
+                }
+            } catch (\Throwable) {}
+        }
+        return $defaultBytes;
+    }
+
+    /**
+     * Get configured public counter / badge rate limit per minute per IP (DB setting > env constant > 200)
+     */
+    public static function getPublicCounterRateLimit(): int
+    {
+        $defaultLimit = defined('PUBLIC_COUNTER_RATE_LIMIT') ? PUBLIC_COUNTER_RATE_LIMIT : 200;
+        if (defined('DB_PATH') && file_exists(DB_PATH)) {
+            try {
+                $dbLimit = Database::getSetting('public_counter_rate_limit', '');
+                if ($dbLimit !== null && $dbLimit !== '' && is_numeric($dbLimit)) {
+                    return max(10, min(5000, (int)$dbLimit));
+                }
+            } catch (\Throwable) {}
+        }
+        return $defaultLimit;
+    }
+
+    /**
      * Get Application Base URL
      */
     public static function baseUrl(string $path = ''): string
     {
         static $cachedBase = null;
         if ($cachedBase === null) {
-            if (php_sapi_name() === 'cli') {
-                $cachedBase = 'http://localhost';
-            } else {
-                $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                    || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)
-                    || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+            // 1. Highest priority: environment variable ATHAR_APP_URL
+            if (defined('APP_URL') && APP_URL !== '') {
+                $cleanEnvUrl = self::sanitizeCanonicalAppUrl((string)APP_URL);
+                if ($cleanEnvUrl !== null) {
+                    $cachedBase = $cleanEnvUrl;
+                }
+            }
 
-                $protocol = $isSecure ? 'https://' : 'http://';
-                $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                
-                // Get root directory script path
-                $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? ''));
-                // Remove /api/v1 or subdirectories if called from api
-                $scriptDir = preg_replace('#/(api(/v1)?|c|r)$#i', '', $scriptDir);
-                $scriptDir = rtrim((string)$scriptDir, '/');
+            // 2. Second priority: dashboard setting 'app_url' (if configured)
+            if ($cachedBase === null && defined('DB_PATH') && file_exists(DB_PATH) && class_exists(Database::class)) {
+                try {
+                    $dbAppUrl = Database::getSetting('app_url', '');
+                    $cleanDbUrl = self::sanitizeCanonicalAppUrl($dbAppUrl);
+                    if ($cleanDbUrl !== null) {
+                        $cachedBase = $cleanDbUrl;
+                    }
+                } catch (\Throwable) {}
+            }
 
-                $cachedBase = $protocol . $host . ($scriptDir !== '' ? $scriptDir : '');
+            // 3. Fallback: auto-detect from validated host
+            if ($cachedBase === null) {
+                if (php_sapi_name() === 'cli') {
+                    $cachedBase = 'http://localhost';
+                } else {
+                    $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                        || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)
+                        || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+
+                    $protocol = $isSecure ? 'https://' : 'http://';
+                    $host = self::resolveValidatedHost();
+
+                    // Get root directory script path
+                    $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? ''));
+                    // Remove /api/v1 or subdirectories if called from api
+                    $scriptDir = preg_replace('#/(api(/v1)?|c|r)$#i', '', $scriptDir);
+                    $scriptDir = rtrim((string)$scriptDir, '/');
+
+                    $cachedBase = $protocol . $host . ($scriptDir !== '' ? $scriptDir : '');
+                }
             }
         }
 
@@ -287,6 +432,31 @@ class Helpers
     }
 
     /**
+     * Check if a remote address belongs to Cloudflare official edge IP ranges
+     */
+    public static function isCloudflareProxy(string $remoteAddr): bool
+    {
+        $cfRanges = [
+            // IPv4
+            '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+            '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+            '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+            '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+            // IPv6
+            '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+            '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'
+        ];
+
+        foreach ($cfRanges as $cidr) {
+            if (self::ipInCidr($remoteAddr, $cidr)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Check if a remote address is a trusted proxy, local loopback, or Cloudflare node
      */
     public static function isTrustedProxy(string $remoteAddr): bool
@@ -309,25 +479,7 @@ class Helpers
             }
         }
 
-        // Cloudflare official IP ranges
-        $cfRanges = [
-            // IPv4
-            '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
-            '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
-            '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
-            '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
-            // IPv6
-            '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
-            '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'
-        ];
-
-        foreach ($cfRanges as $cidr) {
-            if (self::ipInCidr($remoteAddr, $cidr)) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::isCloudflareProxy($remoteAddr);
     }
 
     /**
@@ -337,26 +489,37 @@ class Helpers
     {
         $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
 
-        // Only evaluate forwarding headers if direct connection originates from a trusted proxy
-        if (self::isTrustedProxy($remoteAddr)) {
-            $headers = [
-                'HTTP_CF_CONNECTING_IP', // Cloudflare
-                'HTTP_X_FORWARDED_FOR',  // Standard reverse proxy
-                'HTTP_CLIENT_IP'
-            ];
-
-            foreach ($headers as $header) {
-                if (!empty($_SERVER[$header])) {
-                    $ips = explode(',', (string)$_SERVER[$header]);
-                    $ip = trim($ips[0]);
-                    if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                        return $ip;
-                    }
-                }
+        // 1. Only trust CF-Connecting-IP when the direct peer is an authentic Cloudflare edge IP
+        if (self::isCloudflareProxy($remoteAddr) && !empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+            $cfIp = trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
+            if (filter_var($cfIp, FILTER_VALIDATE_IP)) {
+                return $cfIp;
             }
         }
 
-        // Direct connection or untrusted proxy - REMOTE_ADDR cannot be spoofed by client
+        // 2. For trusted local/reverse proxies, walk X-Forwarded-For right-to-left
+        //    to pick the first untrusted client IP appended by our proxy (prevents client-side spoofing)
+        if (self::isTrustedProxy($remoteAddr) && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            $ips = array_reverse(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']));
+            $fallbackIp = null;
+            foreach ($ips as $rawIp) {
+                $ip = trim($rawIp);
+                if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+                    continue;
+                }
+                if ($fallbackIp === null) {
+                    $fallbackIp = $ip;
+                }
+                if (!self::isTrustedProxy($ip)) {
+                    return $ip;
+                }
+            }
+            if ($fallbackIp !== null) {
+                return $fallbackIp;
+            }
+        }
+
+        // 3. Direct connection or untrusted proxy - REMOTE_ADDR cannot be spoofed by client
         if (filter_var($remoteAddr, FILTER_VALIDATE_IP)) {
             return $remoteAddr;
         }
@@ -795,54 +958,123 @@ class Helpers
     }
 
     /**
-     * Strict SSRF validation to block local and private network addresses
+     * Check whether a single IPv4 or IPv6 address is strictly public and routable
      */
-    public static function isSafeDestinationUrl(string $url): bool
+    public static function isPublicRoutableIp(string $ip): bool
     {
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        $ip = trim($ip, " \t\n\r\0\x0B[]");
+        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
             return false;
         }
 
-        $parts = parse_url($url);
-        if (empty($parts['scheme']) || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+        // Reject private and reserved IP ranges (RFC 1918, RFC 5735, RFC 3927, RFC 4193, etc.)
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
             return false;
         }
 
-        $host = $parts['host'] ?? '';
-        if (empty($host)) {
-            return false;
-        }
-
-        // Resolve host to IP
-        $ips = @gethostbynamel($host);
-        if ($ips === false || empty($ips)) {
-            // Check direct IP host
-            $ips = [$host];
-        }
-
-        foreach ($ips as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
-                return false;
-            }
-
-            // Reject private and reserved IP ranges (RFC 1918, RFC 5735, RFC 3927)
-            $isNotPublic = !filter_var(
-                $ip,
-                FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-            );
-
-            if ($isNotPublic) {
-                return false;
-            }
-
-            // Extra checks for localhost / loopback
-            if (str_starts_with($ip, '127.') || $ip === '::1' || str_starts_with($ip, '169.254.')) {
+        // Explicit extra guards: loopback, link-local, CGNAT (100.64.0.0/10), IPv6 ULA/link-local/IPv4-mapped
+        $blockedCidrs = [
+            '127.0.0.0/8',
+            '169.254.0.0/16',
+            '100.64.0.0/10',
+            '0.0.0.0/8',
+            '::1/128',
+            'fc00::/7',
+            'fe80::/10',
+            '::ffff:0:0/96',
+        ];
+        foreach ($blockedCidrs as $cidr) {
+            if (self::ipInCidr($ip, $cidr)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * Strict SSRF validation across IPv4 (A) and IPv6 (AAAA) returning a pinned IP for DNS-rebinding prevention
+     *
+     * @return array{host:string,port:int,ip:string,scheme:string}|null
+     */
+    public static function resolveSafeDestination(string $url): ?array
+    {
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            return null;
+        }
+
+        $parts = parse_url($url);
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return null;
+        }
+
+        $rawHost = (string)($parts['host'] ?? '');
+        $host = trim($rawHost, '[]');
+        if ($host === '') {
+            return null;
+        }
+
+        $port = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
+        if ($port < 1 || $port > 65535) {
+            return null;
+        }
+
+        $ips = [];
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $ips[] = $host;
+        } else {
+            // Query both IPv4 (A) and IPv6 (AAAA) DNS records to prevent dual-stack IPv6 SSRF bypass
+            $ipv4s = [];
+            $ipv6s = [];
+            if (function_exists('dns_get_record')) {
+                $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+                if (is_array($records)) {
+                    foreach ($records as $rec) {
+                        if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                            $ipv4s[] = $rec['ip'];
+                        }
+                        if (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                            $ipv6s[] = $rec['ipv6'];
+                        }
+                    }
+                }
+            }
+            if (empty($ipv4s) && empty($ipv6s)) {
+                $fallback = @gethostbynamel($host);
+                if (is_array($fallback)) {
+                    $ipv4s = $fallback;
+                }
+            }
+            $ips = array_values(array_unique(array_merge($ipv4s, $ipv6s)));
+        }
+
+        if (empty($ips)) {
+            return null;
+        }
+
+        // Every resolved IP (both A and AAAA) must be strictly public
+        foreach ($ips as $ip) {
+            if (!self::isPublicRoutableIp($ip)) {
+                return null;
+            }
+        }
+
+        // Pin the first validated IP (preferring IPv4 since $ipv4s was merged first)
+        return [
+            'host'   => $host,
+            'port'   => $port,
+            'ip'     => $ips[0],
+            'scheme' => $scheme,
+        ];
+    }
+
+    /**
+     * Strict SSRF validation to block local and private network addresses (IPv4 & IPv6)
+     */
+    public static function isSafeDestinationUrl(string $url): bool
+    {
+        return self::resolveSafeDestination($url) !== null;
     }
 
     /**

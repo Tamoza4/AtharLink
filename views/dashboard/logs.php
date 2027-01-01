@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Dual Language.
  */
@@ -242,7 +247,7 @@ $getActionBadge = function (string $action): array {
                                         <?php foreach ($detailsArr['changes'] as $fKey => $chg):
                                             $oldRaw = $chg['old'] ?? '';
                                             $newRaw = $chg['new'] ?? '';
-                                            if (in_array((string)$fKey, ['guest_redirect_enabled', 'is_active'], true)) {
+                                            if (in_array((string)$fKey, ['guest_redirect_enabled', 'is_active', 'anonymize_visitor_ip'], true)) {
                                                 $oldDisplay = ((string)$oldRaw === '1' || $oldRaw === true) ? I18n::t('state_enabled') : (((string)$oldRaw === '0' || $oldRaw === false) ? I18n::t('state_disabled') : (string)$oldRaw);
                                                 $newDisplay = ((string)$newRaw === '1' || $newRaw === true) ? I18n::t('state_enabled') : (((string)$newRaw === '0' || $newRaw === false) ? I18n::t('state_disabled') : (string)$newRaw);
                                             } else {
@@ -419,7 +424,7 @@ $getActionBadge = function (string $action): array {
     </div>
 </div>
 
-<script>
+<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
     const detailsModalElement = document.getElementById('logDetailsModal');
     if (!detailsModalElement) return;
@@ -450,13 +455,17 @@ document.addEventListener('DOMContentLoaded', function () {
         guestRedirectUrl: <?= json_encode(I18n::t('field_guest_redirect_url')) ?>,
         adminLoginSlug: <?= json_encode(I18n::t('field_admin_login_slug')) ?>,
         appTimezone: <?= json_encode(I18n::t('field_app_timezone')) ?>,
+        anonymizeVisitorIp: <?= json_encode(I18n::t('field_anonymize_visitor_ip')) ?>,
+        appUrl: <?= json_encode(I18n::t('field_app_url')) ?>,
+        maxStreamDownloadMb: <?= json_encode(I18n::t('field_max_stream_download_mb')) ?>,
+        publicCounterRateLimit: <?= json_encode(I18n::t('field_public_counter_rate_limit')) ?>,
         statusActive: <?= json_encode(I18n::t('state_enabled')) ?>,
         statusDisabled: <?= json_encode(I18n::t('state_disabled')) ?>
     };
 
     function formatDiffVal(fieldKey, val) {
         if (val === null || val === undefined || val === '') return '—';
-        if (fieldKey === 'guest_redirect_enabled' || fieldKey === 'is_active') {
+        if (fieldKey === 'guest_redirect_enabled' || fieldKey === 'is_active' || fieldKey === 'anonymize_visitor_ip') {
             if (String(val) === '1' || val === true) return i18n.statusActive;
             if (String(val) === '0' || val === false) return i18n.statusDisabled;
         }
@@ -483,7 +492,11 @@ document.addEventListener('DOMContentLoaded', function () {
             'guest_redirect_enabled': i18n.guestRedirectEnabled,
             'guest_redirect_url': i18n.guestRedirectUrl,
             'admin_login_slug': i18n.adminLoginSlug,
-            'app_timezone': i18n.appTimezone
+            'app_timezone': i18n.appTimezone,
+            'anonymize_visitor_ip': i18n.anonymizeVisitorIp,
+            'app_url': i18n.appUrl,
+            'max_stream_download_mb': i18n.maxStreamDownloadMb,
+            'public_counter_rate_limit': i18n.publicCounterRateLimit
         };
         return keyMap[key] || defaultTitle || key;
     }

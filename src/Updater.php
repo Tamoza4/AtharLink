@@ -45,7 +45,7 @@ class Updater
             }
         }
 
-        $repo = Database::getSetting('github_repo', self::DEFAULT_REPO);
+        $repo = self::DEFAULT_REPO;
 
         $result = [
             'current'       => $current,
@@ -290,9 +290,11 @@ class Updater
                 $log[] = 'Git pull notice: ' . implode(' ', $output);
             }
         } else {
-            // Standalone Mode: Fetch official files from repository
-            $repo = Database::getSetting('github_repo', self::DEFAULT_REPO);
+            // Standalone Mode: Fetch official files from pinned repository only
+            $repo = self::DEFAULT_REPO;
             $rawBase = "https://raw.githubusercontent.com/{$repo}/main/";
+            $allowedManifest = array_flip(self::CORE_MANIFEST);
+            $realAppRoot = realpath(APP_ROOT) ?: APP_ROOT;
 
             // Fetch remote checksums.json to determine changed/missing files
             $newChecksumsUrl = $rawBase . 'config/checksums.json';
@@ -307,19 +309,33 @@ class Updater
                     CURLOPT_SSL_VERIFYPEER => true
                 ]);
                 $newChecksumsRaw = curl_exec($ch);
+                $checksumHttpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 curl_close($ch);
+                if ($checksumHttpCode !== 200) {
+                    $newChecksumsRaw = null;
+                }
             } elseif (ini_get('allow_url_fopen')) {
                 $newChecksumsRaw = @file_get_contents($newChecksumsUrl);
             }
 
             $remoteChecksums = [];
             if ($newChecksumsRaw) {
-                $remoteChecksums = json_decode((string)$newChecksumsRaw, true) ?: [];
+                $decodedChecksums = json_decode((string)$newChecksumsRaw, true);
+                if (is_array($decodedChecksums)) {
+                    foreach ($decodedChecksums as $rel => $hash) {
+                        if (is_string($rel) && is_string($hash) && isset($allowedManifest[$rel]) && preg_match('/^[a-f0-9]{64}$/i', $hash)) {
+                            $remoteChecksums[$rel] = strtolower($hash);
+                        }
+                    }
+                }
             }
 
             $filesToDownload = [];
             if (!empty($remoteChecksums)) {
                 foreach ($remoteChecksums as $fileRel => $remoteHash) {
+                    if (str_contains($fileRel, '..') || str_starts_with($fileRel, '/') || str_starts_with($fileRel, '\\')) {
+                        continue;
+                    }
                     $localPath = APP_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fileRel);
                     if (!file_exists($localPath) || hash_file('sha256', $localPath) !== $remoteHash) {
                         $filesToDownload[] = $fileRel;
@@ -330,7 +346,10 @@ class Updater
             }
 
             foreach ($filesToDownload as $fileRel) {
-                if ($fileRel === 'config/checksums.json') {
+                if ($fileRel === 'config/checksums.json' || !isset($allowedManifest[$fileRel])) {
+                    continue;
+                }
+                if (str_contains($fileRel, '..') || str_contains($fileRel, "\0") || str_starts_with($fileRel, '/') || str_starts_with($fileRel, '\\')) {
                     continue;
                 }
                 $targetPath = APP_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fileRel);
@@ -360,7 +379,7 @@ class Updater
                     // Verify file integrity against remote checksum if available
                     if (!empty($remoteChecksums[$fileRel])) {
                         $downloadHash = hash('sha256', $content);
-                        if ($downloadHash !== $remoteChecksums[$fileRel]) {
+                        if (!hash_equals($remoteChecksums[$fileRel], $downloadHash)) {
                             $log[] = "Warning: Checksum mismatch for {$fileRel}. File update skipped to prevent corruption.";
                             continue;
                         }
@@ -370,13 +389,18 @@ class Updater
                     if (!is_dir($parentDir)) {
                         @mkdir($parentDir, 0755, true);
                     }
+                    $realParent = realpath($parentDir);
+                    if ($realParent === false || ($realParent !== $realAppRoot && !str_starts_with($realParent . DIRECTORY_SEPARATOR, $realAppRoot . DIRECTORY_SEPARATOR))) {
+                        $log[] = "Warning: Blocked out-of-bounds target path for {$fileRel}.";
+                        continue;
+                    }
                     @file_put_contents($targetPath, $content);
                     $filesUpdated++;
                 }
             }
 
-            if ($newChecksumsRaw) {
-                @file_put_contents(APP_ROOT . '/config/checksums.json', $newChecksumsRaw);
+            if ($newChecksumsRaw && !empty($remoteChecksums)) {
+                @file_put_contents(APP_ROOT . '/config/checksums.json', json_encode($remoteChecksums, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
             }
 
             if ($filesUpdated > 0) {
@@ -755,9 +779,11 @@ class Updater
                 }
             }
         } else {
-            // Standalone / Non-Git environment: Download from official GitHub Raw
-            $repo = Database::getSetting('github_repo', self::DEFAULT_REPO);
+            // Standalone / Non-Git environment: Download from pinned official GitHub Raw
+            $repo = self::DEFAULT_REPO;
             $rawBase = "https://raw.githubusercontent.com/{$repo}/main/";
+            $allowedManifest = array_flip(self::CORE_MANIFEST);
+            $realAppRoot = realpath(APP_ROOT) ?: APP_ROOT;
 
             $filesToDownload = [];
             if ($restoreMissing) {
@@ -772,6 +798,9 @@ class Updater
             }
 
             foreach ($filesToDownload as $fileRel) {
+                if (!isset($allowedManifest[$fileRel]) || str_contains($fileRel, '..') || str_contains($fileRel, "\0")) {
+                    continue;
+                }
                 $targetPath = APP_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fileRel);
                 $downloadUrl = $rawBase . $fileRel;
                 $content = null;

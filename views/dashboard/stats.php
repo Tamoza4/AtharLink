@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Cairo Typography.
  */
@@ -42,13 +47,18 @@ $renderTrendBadge = static function (?array $trend): string {
 <!-- Header & Quick Actions -->
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <div class="d-flex align-items-center gap-2 mb-1">
-            <a href="<?= Helpers::baseUrl('index.php?page=links') ?>" class="btn btn-tamoza-subtle btn-sm"><?= I18n::t('back_to_links') ?></a>
-            <h2 class="fw-bold mb-0"><?= I18n::t('stats_title_prefix') ?>/<?= Helpers::e($link['slug']) ?></h2>
-        </div>
+        <nav class="tamoza-breadcrumb" aria-label="Breadcrumb">
+            <a href="<?= Helpers::baseUrl('index.php?page=links') ?>">
+                <?= Icon::get(I18n::getDir() === 'rtl' ? 'arrow-right' : 'arrow-left', '', 13) ?>
+                <span><?= Helpers::e(I18n::t('nav_links')) ?></span>
+            </a>
+            <span class="opacity-50">/</span>
+            <span class="text-body fw-medium font-monospace">/<?= Helpers::e($link['slug']) ?></span>
+        </nav>
+        <h2 class="fw-bold mb-1"><?= I18n::t('stats_title_prefix') ?>/<?= Helpers::e($link['slug']) ?></h2>
         <p class="text-secondary small mb-0">
             <?= !empty($link['title']) ? Helpers::e($link['title']) . ' — ' : '' ?>
-            <?= I18n::t('destination_prefix') ?><a href="<?= Helpers::e($link['target_url']) ?>" target="_blank" class="text-secondary d-inline-flex align-items-center gap-1"><span><?= Helpers::e($link['target_url']) ?></span><?= Icon::get('external-link', '', 12) ?></a>
+            <?= I18n::t('destination_prefix') ?><a href="<?= Helpers::e($link['target_url']) ?>" target="_blank" rel="noopener noreferrer" class="text-secondary d-inline-flex align-items-center gap-1"><span><?= Helpers::e($link['target_url']) ?></span><?= Icon::get('external-link', '', 12) ?></a>
         </p>
     </div>
 
@@ -82,7 +92,7 @@ $renderTrendBadge = static function (?array $trend): string {
             <a href="<?= Helpers::baseUrl('index.php?page=stats&id=' . $link['id'] . '&period=7d') ?>" class="tamoza-segmented-btn <?= $period === '7d' ? 'active' : '' ?>"><?= I18n::t('period_7d') ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=stats&id=' . $link['id'] . '&period=30d') ?>" class="tamoza-segmented-btn <?= $period === '30d' ? 'active' : '' ?>"><?= I18n::t('period_30d') ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=stats&id=' . $link['id'] . '&period=all') ?>" class="tamoza-segmented-btn <?= $period === 'all' ? 'active' : '' ?>"><?= I18n::t('period_all') ?></a>
-            <button type="button" class="tamoza-segmented-btn <?= $period === 'custom' ? 'active' : '' ?>" onclick="var f=document.getElementById('statsCustomDateForm');f.classList.toggle('d-none');"><?= Helpers::e(I18n::t('filter_custom')) ?></button>
+            <button type="button" id="statsCustomDateToggleBtn" class="tamoza-segmented-btn <?= $period === 'custom' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_custom')) ?></button>
         </div>
     </div>
 </div>
@@ -164,6 +174,12 @@ $renderTrendBadge = static function (?array $trend): string {
                 <span><?= I18n::t('chart_growth_title') ?></span>
             </h4>
             <div style="position: relative; height: 300px; width: 100%;">
+                <?php if (empty($stats['timeline']['labels'])): ?>
+                    <div class="tamoza-empty-state">
+                        <div class="tamoza-empty-state-icon"><?= Icon::get('trending-up', '', 20) ?></div>
+                        <span class="small fw-medium"><?= Helpers::e(I18n::t('chart_empty_period')) ?></span>
+                    </div>
+                <?php endif; ?>
                 <canvas id="linkTimelineChart"></canvas>
             </div>
         </div>
@@ -177,6 +193,12 @@ $renderTrendBadge = static function (?array $trend): string {
                 <span><?= I18n::t('chart_ref_title') ?></span>
             </h4>
             <div style="position: relative; height: 240px; width: 100%;">
+                <?php if (empty($stats['referrers'])): ?>
+                    <div class="tamoza-empty-state">
+                        <div class="tamoza-empty-state-icon"><?= Icon::get('share-2', '', 20) ?></div>
+                        <span class="small fw-medium"><?= Helpers::e(I18n::t('chart_empty_period')) ?></span>
+                    </div>
+                <?php endif; ?>
                 <canvas id="linkReferrerChart"></canvas>
             </div>
         </div>
@@ -193,6 +215,12 @@ $renderTrendBadge = static function (?array $trend): string {
                 <span><?= I18n::t('chart_dev_title') ?></span>
             </h4>
             <div style="position: relative; height: 240px; width: 100%;">
+                <?php if (empty($stats['devices'])): ?>
+                    <div class="tamoza-empty-state">
+                        <div class="tamoza-empty-state-icon"><?= Icon::get('smartphone', '', 20) ?></div>
+                        <span class="small fw-medium"><?= Helpers::e(I18n::t('chart_empty_period')) ?></span>
+                    </div>
+                <?php endif; ?>
                 <canvas id="linkDeviceChart"></canvas>
             </div>
         </div>
@@ -250,7 +278,7 @@ $renderTrendBadge = static function (?array $trend): string {
                 <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&link_id=' . $link['id'] . '&format=csv' . $exportPeriodQs) ?>"><?= Icon::get('download', '', 14) ?> <?= I18n::t('export_clicks_csv_btn') ?></a></li>
                 <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&link_id=' . $link['id'] . '&format=json' . $exportPeriodQs) ?>"><?= Icon::get('download', '', 14) ?> <?= I18n::t('export_clicks_json_btn') ?></a></li>
                 <li><hr class="dropdown-divider my-1"></li>
-                <li><a class="dropdown-item text-primary d-flex align-items-center gap-2" href="javascript:void(0)" onclick="document.getElementById('exportSingleLinkImageBtn')?.click();"><?= Icon::get('image', '', 14) ?> <?= I18n::t('export_image_btn') ?></a></li>
+                <li><a class="dropdown-item text-primary d-flex align-items-center gap-2" href="#" id="exportSingleLinkImageDropdownBtn"><?= Icon::get('image', '', 14) ?> <?= I18n::t('export_image_btn') ?></a></li>
             </ul>
         </div>
     </div>
@@ -296,8 +324,15 @@ $renderTrendBadge = static function (?array $trend): string {
     </div>
 </div>
 
-<script>
+<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
+    document.getElementById('statsCustomDateToggleBtn')?.addEventListener('click', function () {
+        document.getElementById('statsCustomDateForm')?.classList.toggle('d-none');
+    });
+    document.getElementById('exportSingleLinkImageDropdownBtn')?.addEventListener('click', function (e) {
+        e.preventDefault();
+        document.getElementById('exportSingleLinkImageBtn')?.click();
+    });
     const isEn = <?= json_encode(I18n::getLang() === 'en') ?>;
     const fontFamily = isEn ? '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif' : 'Cairo';
 

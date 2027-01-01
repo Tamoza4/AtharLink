@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Dual Language.
  */
@@ -11,6 +16,21 @@ use AtharLink\Icon;
 
 $search = $_GET['search'] ?? '';
 $activeFilter = $_GET['is_active'] ?? '';
+
+$totalLinksCount = count($links);
+$activeLinksCount = 0;
+$pausedLinksCount = 0;
+$protectedLinksCount = 0;
+foreach ($links as $lItem) {
+    if ((int)$lItem['is_active'] === 1) {
+        $activeLinksCount++;
+    } else {
+        $pausedLinksCount++;
+    }
+    if (!empty($lItem['password_hash']) || !empty($lItem['password_plain'])) {
+        $protectedLinksCount++;
+    }
+}
 ?>
 
 <!-- Page Header & Action Controls -->
@@ -34,7 +54,7 @@ $activeFilter = $_GET['is_active'] ?? '';
                 <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&format=csv') ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_clicks_csv')) ?></a></li>
                 <li><a class="dropdown-item d-flex align-items-center gap-2" href="<?= Helpers::baseUrl('index.php?action=export_clicks&format=json') ?>"><?= Icon::get('download', '', 14) ?> <?= Helpers::e(I18n::t('export_clicks_json')) ?></a></li>
                 <li><hr class="dropdown-divider my-1"></li>
-                <li><a class="dropdown-item text-primary d-flex align-items-center gap-2" href="javascript:void(0)" id="exportLinksOverviewImageBtn"><?= Icon::get('image', '', 14) ?> <?= Helpers::e(I18n::t('export_summary_image_btn')) ?></a></li>
+                <li><a class="dropdown-item text-primary d-flex align-items-center gap-2" href="#" id="exportLinksOverviewImageBtn"><?= Icon::get('image', '', 14) ?> <?= Helpers::e(I18n::t('export_summary_image_btn')) ?></a></li>
             </ul>
         </div>
 
@@ -44,6 +64,38 @@ $activeFilter = $_GET['is_active'] ?? '';
             <span><?= Helpers::e(I18n::t('new_link_btn')) ?></span>
         </button>
     </div>
+</div>
+
+<!-- Quick Summary Filter Strip -->
+<div class="tamoza-quick-filters" id="linksQuickFilterBar">
+    <button type="button" class="tamoza-quick-stat <?= $activeFilter === '' ? 'active' : '' ?>" data-quick-filter="all">
+        <div>
+            <span class="tamoza-quick-stat-label"><?= Helpers::e(I18n::t('links_stat_all')) ?></span>
+            <span class="tamoza-quick-stat-val"><?= number_format($totalLinksCount) ?></span>
+        </div>
+        <span class="tamoza-badge badge-indigo"><?= Icon::get('link-2', '', 15) ?></span>
+    </button>
+    <button type="button" class="tamoza-quick-stat <?= $activeFilter === '1' ? 'active' : '' ?>" data-quick-filter="active">
+        <div>
+            <span class="tamoza-quick-stat-label"><?= Helpers::e(I18n::t('links_stat_active')) ?></span>
+            <span class="tamoza-quick-stat-val text-success"><?= number_format($activeLinksCount) ?></span>
+        </div>
+        <span class="tamoza-badge badge-success"><?= Icon::get('check-circle', '', 15) ?></span>
+    </button>
+    <button type="button" class="tamoza-quick-stat <?= $activeFilter === '0' ? 'active' : '' ?>" data-quick-filter="paused">
+        <div>
+            <span class="tamoza-quick-stat-label"><?= Helpers::e(I18n::t('links_stat_paused')) ?></span>
+            <span class="tamoza-quick-stat-val text-secondary"><?= number_format($pausedLinksCount) ?></span>
+        </div>
+        <span class="tamoza-badge badge-muted"><?= Icon::get('pause', '', 15) ?></span>
+    </button>
+    <button type="button" class="tamoza-quick-stat" data-quick-filter="protected">
+        <div>
+            <span class="tamoza-quick-stat-label"><?= Helpers::e(I18n::t('links_stat_protected')) ?></span>
+            <span class="tamoza-quick-stat-val text-warning"><?= number_format($protectedLinksCount) ?></span>
+        </div>
+        <span class="tamoza-badge badge-warning"><?= Icon::get('lock', '', 15) ?></span>
+    </button>
 </div>
 
 <!-- Filters and Search Toolbar (Tamoza Glassmorphism Card) -->
@@ -116,6 +168,7 @@ $activeFilter = $_GET['is_active'] ?? '';
                             data-title="<?= Helpers::e(mb_strtolower($l['title'] ?? '')) ?>" 
                             data-target-url="<?= Helpers::e(mb_strtolower($l['target_url'])) ?>" 
                             data-is-active="<?= (int)$l['is_active'] ?>"
+                            data-has-password="<?= (!empty($l['password_hash']) || !empty($l['password_plain'])) ? '1' : '0' ?>"
                         >
                             <!-- Slug, Title & Destination URL -->
                             <td>
@@ -584,7 +637,7 @@ $activeFilter = $_GET['is_active'] ?? '';
     </div>
 </div>
 
-<script>
+<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 // Bind data to Edit Modal including Clicks, Passwords and Auth Language
 document.addEventListener('DOMContentLoaded', function () {
     const eyeIconSvg = <?= json_encode(Icon::get('eye', '', 16)) ?>;
@@ -709,7 +762,8 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     // 4. Export All Links Overview as Image from Top Dropdown
-    document.getElementById('exportLinksOverviewImageBtn')?.addEventListener('click', function () {
+    document.getElementById('exportLinksOverviewImageBtn')?.addEventListener('click', function (e) {
+        e.preventDefault();
         fetch('index.php?action=get_overview_report_data&period=30d')
             .then(res => res.json())
             .then(data => {
@@ -729,10 +783,26 @@ document.addEventListener('DOMContentLoaded', function () {
     const linkRows = document.querySelectorAll('.link-table-row');
     const noResultsRow = document.getElementById('noLiveSearchResultsRow');
 
+    let protectedOnlyFilter = false;
+    const quickFilterBtns = document.querySelectorAll('[data-quick-filter]');
+
+    function syncQuickFilterPills(statusVal) {
+        quickFilterBtns.forEach(function (btn) {
+            const mode = btn.getAttribute('data-quick-filter');
+            const isActive = (protectedOnlyFilter && mode === 'protected')
+                || (!protectedOnlyFilter && mode === 'all' && statusVal === '')
+                || (!protectedOnlyFilter && mode === 'active' && statusVal === '1')
+                || (!protectedOnlyFilter && mode === 'paused' && statusVal === '0');
+            btn.classList.toggle('active', isActive);
+        });
+    }
+
     function applyInstantFilter() {
         if (!liveSearchInput) return;
         const q = liveSearchInput.value.trim().toLowerCase();
         const statusVal = statusFilterSelect ? statusFilterSelect.value : '';
+
+        syncQuickFilterPills(statusVal);
 
         // Toggle clear 'X' button inside search field
         if (clearSearchBtn) {
@@ -745,7 +815,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Toggle reset cancel button
         if (resetFiltersLink) {
-            if (q.length > 0 || statusVal !== '') {
+            if (q.length > 0 || statusVal !== '' || protectedOnlyFilter) {
                 resetFiltersLink.classList.remove('d-none');
             } else {
                 resetFiltersLink.classList.add('d-none');
@@ -758,11 +828,13 @@ document.addEventListener('DOMContentLoaded', function () {
             const title = (row.getAttribute('data-title') || '').toLowerCase();
             const target = (row.getAttribute('data-target-url') || '').toLowerCase();
             const isActive = row.getAttribute('data-is-active');
+            const hasPass = row.getAttribute('data-has-password') === '1';
 
             const matchesSearch = !q || slug.includes(q) || title.includes(q) || target.includes(q);
             const matchesStatus = statusVal === '' || isActive === statusVal;
+            const matchesProtected = !protectedOnlyFilter || hasPass;
 
-            if (matchesSearch && matchesStatus) {
+            if (matchesSearch && matchesStatus && matchesProtected) {
                 row.style.display = '';
                 visibleCount++;
             } else {
@@ -781,6 +853,24 @@ document.addEventListener('DOMContentLoaded', function () {
         // Update URL state smoothly without reloading page
         updateUrlParams(q, statusVal);
     }
+
+    quickFilterBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const mode = this.getAttribute('data-quick-filter');
+            if (mode === 'protected') {
+                protectedOnlyFilter = !protectedOnlyFilter;
+                if (protectedOnlyFilter && statusFilterSelect) {
+                    statusFilterSelect.value = '';
+                }
+            } else {
+                protectedOnlyFilter = false;
+                if (statusFilterSelect) {
+                    statusFilterSelect.value = mode === 'active' ? '1' : (mode === 'paused' ? '0' : '');
+                }
+            }
+            applyInstantFilter();
+        });
+    });
 
     let urlDebounceTimer = null;
     function updateUrlParams(q, statusVal) {
@@ -817,7 +907,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     if (statusFilterSelect) {
-        statusFilterSelect.addEventListener('change', applyInstantFilter);
+        statusFilterSelect.addEventListener('change', function () {
+            protectedOnlyFilter = false;
+            applyInstantFilter();
+        });
     }
 
     if (searchForm) {
@@ -840,6 +933,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (resetFiltersLink) {
         resetFiltersLink.addEventListener('click', function (e) {
             e.preventDefault();
+            protectedOnlyFilter = false;
             if (liveSearchInput) liveSearchInput.value = '';
             if (statusFilterSelect) statusFilterSelect.value = '';
             applyInstantFilter();

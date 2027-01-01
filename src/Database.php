@@ -53,11 +53,39 @@ class Database
     }
 
     /**
+     * Close and release the singleton PDO connection (needed before replacing DB_PATH on restore)
+     */
+    public static function closeConnection(): void
+    {
+        self::$instance = null;
+    }
+
+    /**
      * Ensure column migrations are applied to existing databases
      */
     private static function ensureMigrations(PDO $pdo): void
     {
         try {
+            $usersTableExists = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")->fetchColumn();
+            if ($usersTableExists) {
+                $userCols = $pdo->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_COLUMN, 1);
+                if (!in_array('session_version', $userCols, true)) {
+                    $pdo->exec("ALTER TABLE users ADD COLUMN session_version INTEGER DEFAULT 1;");
+                }
+
+                // Seamlessly encrypt any legacy plaintext api_token values at rest (AES-256-GCM)
+                $plainTokens = $pdo->query("SELECT id, api_token FROM users WHERE api_token IS NOT NULL AND api_token != '' AND api_token NOT LIKE 'enc:v1:%'")->fetchAll(PDO::FETCH_ASSOC);
+                if (!empty($plainTokens)) {
+                    $encStmt = $pdo->prepare("UPDATE users SET api_token = :enc WHERE id = :id");
+                    foreach ($plainTokens as $row) {
+                        $encrypted = Helpers::encryptSensitive((string)$row['api_token']);
+                        if ($encrypted !== null) {
+                            $encStmt->execute([':enc' => $encrypted, ':id' => $row['id']]);
+                        }
+                    }
+                }
+            }
+
             $tableExists = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='links'")->fetchColumn();
             if ($tableExists) {
                 $cols = $pdo->query("PRAGMA table_info(links)")->fetchAll(PDO::FETCH_COLUMN, 1);
@@ -137,9 +165,17 @@ class Database
                 api_token TEXT UNIQUE,
                 failed_login_attempts INTEGER DEFAULT 0,
                 locked_until DATETIME NULL,
+                session_version INTEGER DEFAULT 1,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
         ");
+
+        try {
+            $userCols = $pdo->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_COLUMN, 1);
+            if (!in_array('session_version', $userCols, true)) {
+                $pdo->exec("ALTER TABLE users ADD COLUMN session_version INTEGER DEFAULT 1;");
+            }
+        } catch (\Throwable) {}
 
         // 2. Tracked Links
         $pdo->exec("
@@ -219,6 +255,10 @@ class Database
         self::ensureDefaultSetting('uniqueness_window', (string)DEFAULT_UNIQUENESS_WINDOW);
         self::ensureDefaultSetting('theme', 'dark');
         self::ensureDefaultSetting('language', 'ar');
+        self::ensureDefaultSetting('anonymize_visitor_ip', '0');
+        self::ensureDefaultSetting('app_url', '');
+        self::ensureDefaultSetting('max_stream_download_mb', '200');
+        self::ensureDefaultSetting('public_counter_rate_limit', '200');
 
         // 5. Admin Audit & Activity Logs
         $pdo->exec("

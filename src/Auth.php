@@ -29,6 +29,30 @@ class Auth
             return false;
         }
 
+        // Enforce server-side session invalidation after password resets
+        try {
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare("SELECT session_version FROM users WHERE id = :id LIMIT 1");
+            $stmt->execute([':id' => (int)$_SESSION['athar_user_id']]);
+            $dbVersion = $stmt->fetchColumn();
+            if ($dbVersion === false) {
+                self::logout();
+                return false;
+            }
+            $currentVersion = max(1, (int)$dbVersion);
+            if (!isset($_SESSION['athar_session_version'])) {
+                if ($currentVersion === 1) {
+                    $_SESSION['athar_session_version'] = 1;
+                } else {
+                    self::logout();
+                    return false;
+                }
+            } elseif ((int)$_SESSION['athar_session_version'] !== $currentVersion) {
+                self::logout();
+                return false;
+            }
+        } catch (\Throwable) {}
+
         $_SESSION['athar_last_activity'] = time();
         return true;
     }
@@ -48,7 +72,15 @@ class Auth
         $stmt->execute([':id' => $userId]);
         $user = $stmt->fetch();
 
-        return $user ?: null;
+        if (!$user) {
+            return null;
+        }
+
+        if (!empty($user['api_token'])) {
+            $user['api_token'] = Helpers::decryptSensitive((string)$user['api_token']) ?? '';
+        }
+
+        return $user;
     }
 
     /**
@@ -160,6 +192,7 @@ class Auth
         }
         $_SESSION['athar_user_id'] = (int)$user['id'];
         $_SESSION['athar_username'] = $user['username'];
+        $_SESSION['athar_session_version'] = max(1, (int)($user['session_version'] ?? 1));
         $_SESSION['athar_logged_in_at'] = time();
         $_SESSION['athar_last_activity'] = time();
 
@@ -230,6 +263,7 @@ class Auth
 
         $hash = password_hash($password, PASSWORD_BCRYPT);
         $apiToken = bin2hex(random_bytes(32));
+        $storedToken = Helpers::encryptSensitive($apiToken) ?? $apiToken;
 
         $insertStmt = $pdo->prepare("
             INSERT INTO users (username, password_hash, api_token) 
@@ -238,7 +272,7 @@ class Auth
         $insertStmt->execute([
             ':u' => $username,
             ':p' => $hash,
-            ':t' => $apiToken
+            ':t' => $storedToken
         ]);
 
         return [
@@ -250,7 +284,7 @@ class Auth
     }
 
     /**
-     * Verify API Bearer Token
+     * Verify API Bearer Token (constant-time comparison against AES-256-GCM encrypted token at rest)
      */
     public static function verifyApiToken(string $token): ?array
     {
@@ -260,22 +294,28 @@ class Auth
         }
 
         $pdo = Database::getConnection();
-        $stmt = $pdo->prepare("SELECT id, username, created_at FROM users WHERE api_token = :t LIMIT 1");
-        $stmt->execute([':t' => $token]);
-        $user = $stmt->fetch();
+        $stmt = $pdo->query("SELECT id, username, api_token, created_at FROM users WHERE api_token IS NOT NULL AND api_token != ''");
+        while ($user = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $decrypted = Helpers::decryptSensitive((string)$user['api_token']);
+            if ($decrypted !== null && $decrypted !== '' && hash_equals($decrypted, $token)) {
+                unset($user['api_token']);
+                return $user;
+            }
+        }
 
-        return $user ?: null;
+        return null;
     }
 
     /**
-     * Regenerate user API Token
+     * Regenerate user API Token (stored encrypted at rest with AES-256-GCM)
      */
     public static function regenerateApiToken(int $userId): string
     {
         $pdo = Database::getConnection();
         $newToken = bin2hex(random_bytes(32));
+        $storedToken = Helpers::encryptSensitive($newToken) ?? $newToken;
         $stmt = $pdo->prepare("UPDATE users SET api_token = :t WHERE id = :id");
-        $stmt->execute([':t' => $newToken, ':id' => $userId]);
+        $stmt->execute([':t' => $storedToken, ':id' => $userId]);
         return $newToken;
     }
 
@@ -324,6 +364,7 @@ class Auth
 
         if (is_dir(STORAGE_DIR) && is_writable(STORAGE_DIR)) {
             @file_put_contents(RECOVERY_FILE, $formatted, LOCK_EX);
+            @chmod(RECOVERY_FILE, 0600);
         }
 
         return $formatted;
@@ -348,10 +389,13 @@ class Auth
     {
         $clientIp = Helpers::getClientIp();
 
-        // 1. IP rate limiting on emergency recovery attempts
-        if (RateLimiter::isLocked('recovery', 5, 15, $clientIp)) {
-            $remainingMinutes = RateLimiter::getRemainingLockoutMinutes('recovery', 15, $clientIp);
-            AuditLogger::log('recovery_locked', 'Emergency recovery blocked: IP rate limit exceeded', [
+        // 1. IP and global rate limiting on emergency recovery attempts
+        if (RateLimiter::isLocked('recovery', 5, 15, $clientIp) || RateLimiter::isLocked('recovery_global', 15, 15, 'global')) {
+            $remainingMinutes = max(
+                RateLimiter::getRemainingLockoutMinutes('recovery', 15, $clientIp),
+                RateLimiter::getRemainingLockoutMinutes('recovery_global', 15, 'global')
+            );
+            AuditLogger::log('recovery_locked', 'Emergency recovery blocked: rate limit exceeded', [
                 'ip'                => $clientIp,
                 'remaining_minutes' => $remainingMinutes
             ]);
@@ -364,6 +408,7 @@ class Auth
 
         if (!self::verifyRecoveryKey($recoveryKey)) {
             RateLimiter::recordAttempt('recovery', $clientIp);
+            RateLimiter::recordAttempt('recovery_global', 'global');
             AuditLogger::log('recovery_failed', 'Failed emergency recovery key attempt', [
                 'ip' => $clientIp
             ]);
@@ -376,6 +421,7 @@ class Auth
 
         // Key is valid - clear attempts
         RateLimiter::clearAttempts('recovery', $clientIp);
+        RateLimiter::clearAttempts('recovery_global', 'global');
 
         if (strlen($newPassword) < 8) {
             return [
@@ -398,7 +444,10 @@ class Auth
         $hash = password_hash($newPassword, PASSWORD_BCRYPT);
         $updateStmt = $pdo->prepare("
             UPDATE users 
-            SET password_hash = :p, failed_login_attempts = 0, locked_until = NULL 
+            SET password_hash = :p,
+                failed_login_attempts = 0,
+                locked_until = NULL,
+                session_version = COALESCE(session_version, 1) + 1
             WHERE id = :id
         ");
         $updateStmt->execute([':p' => $hash, ':id' => $user['id']]);

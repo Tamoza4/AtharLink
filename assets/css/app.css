@@ -78,20 +78,55 @@
 
 [data-bs-theme="dark"] {
     color-scheme: dark;
-    --bs-body-bg: #121212;
+    --bs-body-bg: #0B0E14;
     --bs-body-color: #F8FAFC;
-    --tamoza-bg: #121212;
-    --tamoza-surface: rgba(255, 255, 255, 0.05);
-    --tamoza-surface-card: rgba(255, 255, 255, 0.04);
+    --tamoza-bg: #0B0E14;
+    --tamoza-surface: rgba(255, 255, 255, 0.045);
+    --tamoza-surface-card: rgba(19, 23, 34, 0.86);
     --tamoza-surface-hover: rgba(255, 255, 255, 0.08);
-    --tamoza-border: rgba(255, 255, 255, 0.10);
-    --tamoza-border-hover: rgba(99, 102, 241, 0.4);
+    --tamoza-border: rgba(255, 255, 255, 0.09);
+    --tamoza-border-hover: rgba(99, 102, 241, 0.42);
     --tamoza-text: #F8FAFC;
     --tamoza-text-muted: #94A3B8;
-    --tamoza-footer-bg: #0A0A0A;
-    --tamoza-input-bg: rgba(255, 255, 255, 0.06);
+    --tamoza-footer-bg: #080A0F;
+    --tamoza-input-bg: rgba(11, 14, 20, 0.65);
+    --tamoza-card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --bs-card-bg: var(--tamoza-surface-card);
     --bs-border-color: var(--tamoza-border);
+}
+
+/* Browser Surface Theming */
+::selection {
+    background: rgba(99, 102, 241, 0.28);
+    color: inherit;
+}
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+*::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.25);
+    border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: rgba(99, 102, 241, 0.45);
+}
+
+:focus-visible {
+    outline: 2px solid var(--tamoza-indigo);
+    outline-offset: 2px;
 }
 
 /* ==========================================================================
@@ -112,6 +147,17 @@ body {
     flex-direction: column;
     padding-top: 112px; /* Top clearance for Floating Header */
     transition: background-color var(--tamoza-transition-global), color var(--tamoza-transition-global);
+}
+
+[data-bs-theme="dark"] body {
+    background-image: radial-gradient(ellipse 80% 420px at 50% -80px, rgba(99, 102, 241, 0.13), transparent 70%);
+    background-repeat: no-repeat;
+}
+
+@media (max-width: 991.98px) {
+    body.has-mobile-dock {
+        padding-bottom: 88px;
+    }
 }
 
 @media (max-width: 768px) {
@@ -470,17 +516,28 @@ h5, .h5 {
 }
 
 .tamoza-segmented-btn.active {
-    background: var(--tamoza-cta-gradient); /* Brand DNA: Indigo to Cyan gradient */
-    color: #FFFFFF !important;
+    background: rgba(99, 102, 241, 0.16);
+    color: #818CF8 !important;
     font-weight: 600;
-    border: 1px solid transparent;
-    box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+    border: 1px solid rgba(99, 102, 241, 0.38);
+    box-shadow: 0 2px 10px rgba(99, 102, 241, 0.18);
+}
+
+[data-bs-theme="light"] .tamoza-segmented-btn.active {
+    background: rgba(99, 102, 241, 0.12);
+    color: #4F46E5 !important;
+    border-color: rgba(99, 102, 241, 0.3);
+    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.12);
 }
 
 .tamoza-segmented-btn.active:hover {
     transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(99, 102, 241, 0.45);
-    color: #FFFFFF !important;
+    background: rgba(99, 102, 241, 0.22);
+    color: #A5B4FC !important;
+}
+
+[data-bs-theme="light"] .tamoza-segmented-btn.active:hover {
+    color: #4338CA !important;
 }
 
 @media (max-width: 576px) {
@@ -502,36 +559,44 @@ h5, .h5 {
    ========================================================================== */
 .tamoza-card {
     background: var(--tamoza-surface-card);
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
     border: 1px solid var(--tamoza-border);
     border-radius: var(--tamoza-radius-lg); /* 24px */
-    box-shadow: var(--tamoza-soft-shadow);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), var(--tamoza-card-highlight, inset 0 1px 0 rgba(255, 255, 255, 0.5));
     padding: var(--tamoza-spacing-24);
-    transition: transform var(--tamoza-transition-global), box-shadow var(--tamoza-transition-global), border-color var(--tamoza-transition-global);
+    transition: box-shadow var(--tamoza-transition-global), border-color var(--tamoza-transition-global);
+}
+
+[data-bs-theme="light"] .tamoza-card {
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
 }
 
 .tamoza-card:hover {
-    transform: translateY(-4px);
     border-color: var(--tamoza-border-hover);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 .tamoza-stat-card {
     background: var(--tamoza-surface-card);
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
     border: 1px solid var(--tamoza-border);
     border-radius: var(--tamoza-radius-md); /* 16px */
-    box-shadow: var(--tamoza-soft-shadow);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12), var(--tamoza-card-highlight, inset 0 1px 0 rgba(255, 255, 255, 0.5));
     padding: var(--tamoza-spacing-24);
-    transition: transform var(--tamoza-transition-global), border-color var(--tamoza-transition-global);
+    transition: transform var(--tamoza-transition-global), border-color var(--tamoza-transition-global), box-shadow var(--tamoza-transition-global);
     height: 100%;
+    font-variant-numeric: tabular-nums;
+}
+
+[data-bs-theme="light"] .tamoza-stat-card {
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
 }
 
 .tamoza-stat-card:hover {
-    transform: translateY(-4px);
+    transform: translateY(-2px);
     border-color: var(--tamoza-border-hover);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18), var(--tamoza-card-highlight, inset 0 1px 0 rgba(255, 255, 255, 0.5));
 }
 
 .tamoza-stat-icon {
@@ -805,6 +870,7 @@ option {
     padding: var(--tamoza-spacing-16);
     vertical-align: middle;
     border-bottom: 1px solid var(--tamoza-border);
+    font-variant-numeric: tabular-nums;
 }
 
 .tamoza-badge {
@@ -1061,5 +1127,327 @@ option {
 [dir="rtl"] .tamoza-diff-arrow-icon {
     transform: rotate(180deg);
     display: inline-block;
+}
+
+/* ==========================================================================
+   11. Settings Segmented Tabs, Quick Filter Strip, Empty States, Breadcrumbs
+   ========================================================================== */
+.tamoza-settings-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px;
+    background: var(--tamoza-surface-card);
+    border: 1px solid var(--tamoza-border);
+    border-radius: var(--tamoza-radius-md);
+    box-shadow: var(--tamoza-soft-shadow);
+    margin-bottom: var(--tamoza-spacing-24);
+}
+
+.tamoza-settings-tab {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: var(--tamoza-radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--tamoza-text-muted);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all var(--tamoza-transition-micro);
+}
+
+.tamoza-settings-tab:hover {
+    color: var(--tamoza-text);
+    background: var(--tamoza-surface-hover);
+}
+
+.tamoza-settings-tab.active {
+    background: rgba(99, 102, 241, 0.16);
+    color: #818CF8;
+    border-color: rgba(99, 102, 241, 0.35);
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(99, 102, 241, 0.16);
+}
+
+[data-bs-theme="light"] .tamoza-settings-tab.active {
+    background: rgba(99, 102, 241, 0.12);
+    color: #4F46E5;
+    border-color: rgba(99, 102, 241, 0.28);
+}
+
+/* Locked / Dependent Settings Field State */
+.tamoza-field-locked {
+    transition: opacity 0.2s ease;
+}
+
+.tamoza-field-locked.is-locked .input-group {
+    opacity: 0.48;
+}
+
+.tamoza-field-locked.is-locked .tamoza-input:disabled,
+.tamoza-field-locked.is-locked .tamoza-input-addon,
+.tamoza-field-locked.is-locked .btn:disabled {
+    cursor: not-allowed;
+    background: rgba(255, 255, 255, 0.02) !important;
+    color: var(--tamoza-text-muted) !important;
+    border-color: var(--tamoza-border) !important;
+    box-shadow: none !important;
+}
+
+[data-bs-theme="light"] .tamoza-field-locked.is-locked .tamoza-input:disabled,
+[data-bs-theme="light"] .tamoza-field-locked.is-locked .tamoza-input-addon,
+[data-bs-theme="light"] .tamoza-field-locked.is-locked .btn:disabled {
+    background: rgba(15, 23, 42, 0.04) !important;
+}
+
+/* Quick Filter Summary Strip (Links Page) */
+.tamoza-quick-filters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: var(--tamoza-spacing-16);
+}
+
+@media (max-width: 767.98px) {
+    .tamoza-quick-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.tamoza-quick-stat {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    background: var(--tamoza-surface-card);
+    border: 1px solid var(--tamoza-border);
+    border-radius: var(--tamoza-radius-md);
+    color: var(--tamoza-text);
+    text-align: start;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: all var(--tamoza-transition-micro);
+}
+
+.tamoza-quick-stat:hover {
+    border-color: var(--tamoza-border-hover);
+    transform: translateY(-2px);
+}
+
+.tamoza-quick-stat.active {
+    border-color: rgba(99, 102, 241, 0.5);
+    background: rgba(99, 102, 241, 0.10);
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.15);
+}
+
+.tamoza-quick-stat-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--tamoza-text-muted);
+    display: block;
+}
+
+.tamoza-quick-stat-val {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+/* Breadcrumb Navigation */
+.tamoza-breadcrumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--tamoza-text-muted);
+    margin-bottom: 6px;
+}
+
+.tamoza-breadcrumb a {
+    color: var(--tamoza-text-muted);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: color var(--tamoza-transition-micro);
+}
+
+.tamoza-breadcrumb a:hover {
+    color: var(--tamoza-indigo);
+}
+
+/* Chart Empty State Overlay */
+.tamoza-empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+    padding: 24px;
+    color: var(--tamoza-text-muted);
+    background: var(--tamoza-surface-card);
+    border-radius: var(--tamoza-radius-sm);
+    z-index: 2;
+}
+
+.tamoza-empty-state-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--tamoza-radius-sm);
+    background: rgba(99, 102, 241, 0.10);
+    color: var(--tamoza-indigo);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 2px;
+}
+
+/* ==========================================================================
+   12. Floating Glass Toast Notifications
+   ========================================================================== */
+.tamoza-toast-stack {
+    position: fixed;
+    bottom: 24px;
+    inset-inline-end: 24px;
+    z-index: 1090;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 360px;
+    width: calc(100vw - 32px);
+    pointer-events: none;
+}
+
+@media (max-width: 991.98px) {
+    .tamoza-toast-stack {
+        bottom: 92px;
+        inset-inline-end: 16px;
+    }
+}
+
+.tamoza-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: var(--tamoza-radius-md);
+    background: rgba(19, 23, 34, 0.94);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    border: 1px solid var(--tamoza-border);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+    color: #F8FAFC;
+    font-size: 13.5px;
+    font-weight: 500;
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+    transition: opacity 200ms ease-out, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-bs-theme="light"] .tamoza-toast {
+    background: rgba(255, 255, 255, 0.96);
+    color: #0F172A;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+}
+
+.tamoza-toast.is-visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.tamoza-toast.is-success { border-color: rgba(16, 185, 129, 0.45); }
+.tamoza-toast.is-error   { border-color: rgba(239, 68, 68, 0.45); }
+.tamoza-toast.is-info    { border-color: rgba(99, 102, 241, 0.45); }
+
+.tamoza-toast-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.tamoza-toast.is-success .tamoza-toast-dot { background: #10B981; }
+.tamoza-toast.is-error   .tamoza-toast-dot { background: #EF4444; }
+.tamoza-toast.is-info    .tamoza-toast-dot { background: #6366F1; }
+
+.tamoza-toast-close {
+    margin-inline-start: auto;
+    background: transparent;
+    border: none;
+    color: var(--tamoza-text-muted);
+    font-size: 15px;
+    line-height: 1;
+    padding: 2px 4px;
+    cursor: pointer;
+}
+
+.tamoza-toast-close:hover {
+    color: var(--tamoza-text);
+}
+
+/* ==========================================================================
+   13. Mobile Floating Bottom Dock (< 992px)
+   ========================================================================== */
+.tamoza-mobile-dock {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 32px);
+    max-width: 440px;
+    z-index: 1035;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 6px;
+    border-radius: var(--tamoza-radius-lg);
+    background: rgba(15, 18, 28, 0.92);
+    backdrop-filter: blur(18px) saturate(180%);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+[data-bs-theme="light"] .tamoza-mobile-dock {
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(15, 23, 42, 0.08);
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+
+.tamoza-dock-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 4px;
+    border-radius: var(--tamoza-radius-md);
+    color: var(--tamoza-text-muted);
+    text-decoration: none;
+    font-size: 11px;
+    font-weight: 500;
+    transition: all var(--tamoza-transition-micro);
+}
+
+.tamoza-dock-item.active {
+    color: #818CF8;
+    background: rgba(99, 102, 241, 0.16);
+    font-weight: 600;
+}
+
+[data-bs-theme="light"] .tamoza-dock-item.active {
+    color: #4F46E5;
+    background: rgba(99, 102, 241, 0.12);
 }
 

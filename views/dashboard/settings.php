@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Cairo Typography.
  */
@@ -19,6 +24,10 @@ $guestRedirectUrl = Database::getSetting('guest_redirect_url', '');
 $guestRedirectEnabled = Database::getSetting('guest_redirect_enabled', !empty($guestRedirectUrl) ? '1' : '0') === '1';
 $adminLoginSlug = Database::getSetting('admin_login_slug', 'admin');
 $appTimezone = Database::getSetting('app_timezone', 'UTC');
+$anonymizeVisitorIp = Database::getSetting('anonymize_visitor_ip', '0') === '1';
+$appUrlSetting = Database::getSetting('app_url', '');
+$maxStreamMb = (int)Database::getSetting('max_stream_download_mb', (string)(int)round((defined('MAX_STREAM_DOWNLOAD_BYTES') ? MAX_STREAM_DOWNLOAD_BYTES : 209715200) / 1048576));
+$publicRateLimit = (int)Database::getSetting('public_counter_rate_limit', (string)(defined('PUBLIC_COUNTER_RATE_LIMIT') ? PUBLIC_COUNTER_RATE_LIMIT : 200));
 $updateInfo = Updater::check();
 ?>
 
@@ -27,11 +36,284 @@ $updateInfo = Updater::check();
     <p class="text-secondary small mb-0"><?= I18n::t('settings_desc') ?></p>
 </div>
 
-<div class="row g-4">
-    <!-- Left Column: Updates & Integrations -->
+<!-- Segmented Settings Tabs (4 Focused Workspaces, 2 Balanced Cards Each) -->
+<div class="tamoza-settings-tabs" role="tablist" aria-label="<?= Helpers::e(I18n::t('settings_title')) ?>">
+    <button type="button" class="tamoza-settings-tab active" role="tab" aria-selected="true" data-settings-tab="engine">
+        <?= Icon::get('settings', '', 16) ?>
+        <span><?= Helpers::e(I18n::t('settings_tab_engine')) ?></span>
+    </button>
+    <button type="button" class="tamoza-settings-tab" role="tab" aria-selected="false" data-settings-tab="security">
+        <?= Icon::get('shield', '', 16) ?>
+        <span><?= Helpers::e(I18n::t('settings_tab_security')) ?></span>
+    </button>
+    <button type="button" class="tamoza-settings-tab" role="tab" aria-selected="false" data-settings-tab="api">
+        <?= Icon::get('key', '', 16) ?>
+        <span><?= Helpers::e(I18n::t('settings_tab_api')) ?></span>
+    </button>
+    <button type="button" class="tamoza-settings-tab" role="tab" aria-selected="false" data-settings-tab="system">
+        <?= Icon::get('database', '', 16) ?>
+        <span><?= Helpers::e(I18n::t('settings_tab_system')) ?></span>
+        <?php if (!empty($updateInfo['has_update'])): ?>
+            <span class="pulse-dot text-warning"></span>
+        <?php endif; ?>
+    </button>
+</div>
+
+<!-- TAB 1: Engine & Limits -->
+<div class="tamoza-settings-panel row g-4" data-settings-panel="engine">
+    <div class="col-12 col-lg-6">
+        <!-- Engine & Privacy Settings Card -->
+        <div class="tamoza-card h-100">
+            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
+                <?= Icon::get('settings', 'text-indigo') ?>
+                <span><?= I18n::t('engine_settings_title') ?></span>
+            </h4>
+            
+            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=save_settings') ?>">
+                <?= Helpers::csrfInput() ?>
+                <input type="hidden" name="settings_group" value="engine">
+
+                <div class="mb-4">
+                    <label class="form-label small fw-semibold"><?= I18n::t('uniqueness_window_label') ?></label>
+                    <input type="number" step="0.5" min="1" max="168" name="uniqueness_hours" class="form-control tamoza-input" value="<?= $hoursWindow ?>" required>
+                    <small class="text-secondary d-block mt-1"><?= I18n::t('uniqueness_window_hint') ?></small>
+                </div>
+
+                <div class="mb-4">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <label class="form-label small fw-semibold mb-0" for="appTimezoneSelect">
+                            <?= I18n::t('app_timezone_label') ?>
+                        </label>
+                        <button type="button" class="btn btn-sm btn-tamoza-secondary d-inline-flex align-items-center gap-1 py-1 px-2" id="detectTimezoneBtn" style="font-size: 11px;">
+                            <?= Icon::get('compass', '', 12) ?>
+                            <span><?= I18n::t('detect_timezone_btn') ?></span>
+                        </button>
+                    </div>
+                    <select name="app_timezone" id="appTimezoneSelect" class="form-select tamoza-input font-monospace">
+                        <?php foreach (Helpers::getTimezoneList() as $tzCode => $tzLabel): ?>
+                            <option value="<?= Helpers::e($tzCode) ?>" <?= $appTimezone === $tzCode ? 'selected' : '' ?>>
+                                <?= Helpers::e($tzLabel) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <div class="d-flex align-items-center justify-content-between mt-1">
+                        <small class="text-secondary"><?= I18n::t('app_timezone_hint') ?></small>
+                        <span id="tzDetectedBadge" class="badge bg-success-subtle text-success small d-none" style="font-size: 11px;">
+                            <?= I18n::t('timezone_detected_badge') ?>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Visitor IP Privacy Mode (GDPR) Toggle Card -->
+                <div class="p-3 rounded-4 mb-4" style="background: rgba(99, 102, 241, 0.05); border: 1px solid var(--tamoza-border);">
+                    <div class="form-check form-switch mb-0 d-flex align-items-start gap-2 ps-0">
+                        <input class="form-check-input ms-0 me-2" type="checkbox" name="anonymize_visitor_ip" id="anonymizeIpToggle" value="1" <?= $anonymizeVisitorIp ? 'checked' : '' ?> style="cursor: pointer; min-width: 2.25rem;">
+                        <div>
+                            <label class="form-check-label fw-semibold small d-block mb-1" for="anonymizeIpToggle" style="cursor: pointer;">
+                                <?= I18n::t('anonymize_ip_toggle_label') ?>
+                            </label>
+                            <div class="text-secondary small" style="font-size: 12px; line-height: 1.5;"><?= I18n::t('anonymize_ip_toggle_hint') ?></div>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-tamoza-primary px-4"><?= I18n::t('save_settings_btn') ?></button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <!-- Protection & Resource Limits Card -->
+        <div class="tamoza-card h-100">
+            <h4 class="fw-bold mb-1 d-flex align-items-center gap-2">
+                <?= Icon::get('zap', 'text-indigo') ?>
+                <span><?= I18n::t('limits_card_title') ?></span>
+            </h4>
+            <p class="text-secondary small mb-4"><?= I18n::t('limits_card_desc') ?></p>
+
+            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=save_settings') ?>">
+                <?= Helpers::csrfInput() ?>
+                <input type="hidden" name="settings_group" value="limits">
+
+                <div class="mb-4">
+                    <label class="form-label small fw-semibold" for="maxStreamMbInput"><?= I18n::t('max_stream_mb_label') ?></label>
+                    <div class="input-group" dir="ltr">
+                        <input type="number" id="maxStreamMbInput" name="max_stream_download_mb" min="1" max="2048" class="form-control tamoza-input font-monospace" value="<?= (int)$maxStreamMb ?>" required>
+                        <span class="input-group-text tamoza-input-addon text-secondary small font-monospace">MB</span>
+                    </div>
+                    <small class="text-secondary d-block mt-1"><?= I18n::t('max_stream_mb_hint') ?></small>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label small fw-semibold" for="publicRateLimitInput"><?= I18n::t('public_rate_limit_label') ?></label>
+                    <div class="input-group" dir="ltr">
+                        <input type="number" id="publicRateLimitInput" name="public_counter_rate_limit" min="10" max="5000" class="form-control tamoza-input font-monospace" value="<?= (int)$publicRateLimit ?>" required>
+                        <span class="input-group-text tamoza-input-addon text-secondary small font-monospace">req/min</span>
+                    </div>
+                    <small class="text-secondary d-block mt-1"><?= I18n::t('public_rate_limit_hint') ?></small>
+                </div>
+
+                <button type="submit" class="btn btn-tamoza-primary px-4"><?= I18n::t('save_settings_btn') ?></button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- TAB 2: Access & Security -->
+<div class="tamoza-settings-panel row g-4 d-none" data-settings-panel="security">
+    <div class="col-12 col-lg-6">
+        <!-- Access & Redirection Security Card -->
+        <div class="tamoza-card h-100">
+            <h4 class="fw-bold mb-1 d-flex align-items-center gap-2">
+                <?= Icon::get('shield', 'text-indigo') ?>
+                <span><?= I18n::t('security_routing_title') ?></span>
+            </h4>
+            <p class="text-secondary small mb-4"><?= I18n::t('security_routing_desc') ?></p>
+
+            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=save_settings') ?>">
+                <?= Helpers::csrfInput() ?>
+                <input type="hidden" name="settings_group" value="security">
+
+                <!-- Guest Redirection Toggle Card -->
+                <div class="p-3 rounded-4 mb-4" style="background: rgba(99, 102, 241, 0.05); border: 1px solid var(--tamoza-border);">
+                    <div class="form-check form-switch mb-0 d-flex align-items-start gap-2 ps-0">
+                        <input class="form-check-input ms-0 me-2" type="checkbox" name="guest_redirect_enabled" id="guestRedirectToggle" value="1" <?= $guestRedirectEnabled ? 'checked' : '' ?> style="cursor: pointer; min-width: 2.25rem;">
+                        <div>
+                            <label class="form-check-label fw-semibold small d-block mb-1" for="guestRedirectToggle" style="cursor: pointer;">
+                                <?= I18n::t('guest_redirect_toggle_label') ?>
+                            </label>
+                            <div class="text-secondary small" style="font-size: 12px; line-height: 1.5;"><?= I18n::t('guest_redirect_toggle_hint') ?></div>
+                        </div>
+                    </div>
+
+                    <!-- Target Destination URL Input (shown when switch is ON) -->
+                    <div id="guestRedirectUrlContainer" class="mt-3 pt-3 border-top <?= $guestRedirectEnabled ? '' : 'd-none' ?>" style="border-color: var(--tamoza-border) !important;">
+                        <label class="form-label small fw-semibold" for="guestRedirectUrlInput">
+                            <?= I18n::t('guest_redirect_label') ?>
+                        </label>
+                        <input type="url" id="guestRedirectUrlInput" name="guest_redirect_url" class="form-control tamoza-input" placeholder="https://example.com" value="<?= Helpers::e($guestRedirectUrl) ?>" dir="ltr">
+                        <small class="text-secondary d-block mt-1"><?= I18n::t('guest_redirect_hint') ?></small>
+                    </div>
+                </div>
+
+                <!-- Custom Admin Entrance Slug (Linked & Locked when Guest Redirection is OFF) -->
+                <div id="adminSlugFieldWrapper" class="mb-4 tamoza-field-locked <?= $guestRedirectEnabled ? '' : 'is-locked' ?>">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                        <label class="form-label small fw-semibold mb-0" for="adminLoginSlugInput"><?= I18n::t('admin_slug_label') ?></label>
+                        <span id="adminSlugStatusBadge" class="tamoza-badge <?= $guestRedirectEnabled ? 'badge-success' : 'badge-muted' ?>" style="font-size: 11px;">
+                            <?= Helpers::e(I18n::t($guestRedirectEnabled ? 'admin_slug_badge_exclusive' : 'admin_slug_badge_alias')) ?>
+                        </span>
+                    </div>
+                    <div class="input-group" dir="ltr">
+                        <span class="input-group-text tamoza-input-addon text-secondary small font-monospace"><?= Helpers::baseUrl() ?>/</span>
+                        <input type="text" id="adminLoginSlugInput" name="admin_login_slug" class="form-control tamoza-input font-monospace" placeholder="admin" pattern="[a-zA-Z0-9_\-]{2,40}" value="<?= Helpers::e($adminLoginSlug) ?>" required <?= $guestRedirectEnabled ? '' : 'disabled' ?>>
+                        <button type="button" class="btn btn-tamoza-secondary d-inline-flex align-items-center gap-1" id="copyAdminUrlBtn" title="<?= Helpers::e(I18n::t('copy_admin_url_title')) ?>" <?= $guestRedirectEnabled ? '' : 'disabled' ?>>
+                            <?= Icon::get('copy', '', 14) ?>
+                            <span class="d-none d-sm-inline"><?= I18n::t('copy_btn') ?></span>
+                        </button>
+                    </div>
+                    <small id="adminSlugStatusHint" class="text-secondary d-block mt-1" dir="auto"><?= I18n::t($guestRedirectEnabled ? 'admin_slug_hint_exclusive' : 'admin_slug_hint_alias') ?></small>
+                </div>
+
+                <hr class="my-4" style="border-color: var(--tamoza-border); opacity: 1;">
+
+                <!-- Canonical Site URL (Independent Optional Host Protection) -->
+                <div class="mb-4">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <label class="form-label small fw-semibold mb-0" for="appUrlInput"><?= I18n::t('app_url_label') ?></label>
+                        <span class="tamoza-badge badge-muted" style="font-size: 11px;"><?= I18n::t('optional_badge') ?></span>
+                    </div>
+                    <input type="url" id="appUrlInput" name="app_url" class="form-control tamoza-input font-monospace" placeholder="https://example.com" value="<?= Helpers::e($appUrlSetting) ?>" dir="ltr">
+                    <small class="text-secondary d-block mt-1"><?= I18n::t('app_url_hint') ?></small>
+                </div>
+
+                <button type="submit" class="btn btn-tamoza-primary px-4"><?= I18n::t('save_settings_btn') ?></button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <!-- Emergency Recovery Key Card -->
+        <div class="tamoza-card h-100">
+            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
+                <?= Icon::get('shield', 'text-warning') ?>
+                <span><?= I18n::t('emergency_card_title') ?></span>
+            </h4>
+            <p class="text-secondary small mb-4"><?= I18n::t('emergency_card_desc') ?></p>
+
+            <div class="input-group mb-2">
+                <input type="password" id="recoveryKeyField" class="form-control tamoza-input font-monospace" value="<?= Helpers::e(Auth::getRecoveryKey()) ?>" readonly>
+                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" id="toggleRecoveryKeyBtn" title="<?= Helpers::e(I18n::t('toggle_password_tooltip')) ?>">
+                    <?= Icon::get('eye', '', 16) ?>
+                </button>
+                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" data-copy-url="<?= Helpers::e(Auth::getRecoveryKey()) ?>" title="<?= Helpers::e(I18n::t('copy_btn')) ?>">
+                    <?= Icon::get('copy', '', 16) ?>
+                </button>
+                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" id="downloadRecoveryKeyBtn" title="<?= Helpers::e(I18n::t('download_recovery_key_title')) ?>">
+                    <?= Icon::get('download', '', 16) ?>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- TAB 3: API & Embed -->
+<div class="tamoza-settings-panel row g-4 d-none" data-settings-panel="api">
+    <div class="col-12 col-lg-6">
+        <!-- API Token Card -->
+        <div class="tamoza-card h-100">
+            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
+                <?= Icon::get('key', 'text-indigo') ?>
+                <span><?= I18n::t('api_card_title') ?></span>
+            </h4>
+            <p class="text-secondary small mb-3"><?= I18n::t('api_card_desc') ?></p>
+            
+            <div class="input-group mb-3">
+                <input type="password" id="apiTokenField" class="form-control tamoza-input font-monospace" value="<?= Helpers::e($user['api_token'] ?? '') ?>" readonly>
+                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" id="toggleApiTokenBtn" title="<?= Helpers::e(I18n::t('toggle_password_tooltip')) ?>">
+                    <?= Icon::get('eye', '', 16) ?>
+                </button>
+                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" data-copy-url="<?= Helpers::e($user['api_token'] ?? '') ?>" title="<?= Helpers::e(I18n::t('copy_token_title')) ?>">
+                    <?= Icon::get('copy', '', 16) ?>
+                </button>
+            </div>
+
+            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=regen_token') ?>" data-confirm="<?= Helpers::e(I18n::t('regen_token_confirm')) ?>">
+                <?= Helpers::csrfInput() ?>
+                <button type="submit" class="btn btn-tamoza-subtle d-inline-flex align-items-center gap-2">
+                    <?= Icon::get('refresh', '', 14) ?>
+                    <span><?= I18n::t('regen_token_btn') ?></span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <!-- Public Counter Embed Guide -->
+        <div class="tamoza-card h-100">
+            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
+                <?= Icon::get('link-2', 'text-indigo') ?>
+                <span><?= I18n::t('embed_card_title') ?></span>
+            </h4>
+            <p class="text-secondary small mb-3"><?= I18n::t('embed_card_desc') ?></p>
+
+            <div class="p-3 rounded-4 mb-3 small font-monospace" style="background: rgba(0, 0, 0, 0.2); border: 1px solid var(--tamoza-border);" dir="ltr">
+                &lt;span data-athar-count="<span class="text-primary">YOUR_SLUG</span>" data-type="unique"&gt;&lt;/span&gt;<br>
+                &lt;script src="<?= Helpers::baseUrl('embed.js') ?>" async&gt;&lt;/script&gt;
+            </div>
+
+            <span class="tamoza-badge badge-indigo small">
+                <?= I18n::t('embed_hint') ?>
+            </span>
+        </div>
+    </div>
+</div>
+
+<!-- TAB 4: System & Backup -->
+<div class="tamoza-settings-panel row g-4 d-none" data-settings-panel="system">
     <div class="col-12 col-lg-6">
         <!-- System Updates & Version Card -->
-        <div class="tamoza-card mb-4">
+        <div class="tamoza-card h-100">
             <div class="d-flex justify-content-between align-items-start mb-3">
                 <div>
                     <h4 class="fw-bold mb-1 d-flex align-items-center gap-2">
@@ -93,7 +375,7 @@ $updateInfo = Updater::check();
 
             <!-- Action Controls -->
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top" style="border-color: var(--tamoza-border) !important;">
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
                     <!-- Check for Updates Now Button -->
                     <button type="button" id="checkUpdatesBtn" class="btn btn-tamoza-secondary d-inline-flex align-items-center gap-2">
                         <span id="checkUpdatesIcon"><?= Icon::get('refresh', '', 14) ?></span>
@@ -118,169 +400,11 @@ $updateInfo = Updater::check();
                 </span>
             </div>
         </div>
-
-        <!-- API Token Card -->
-        <div class="tamoza-card mb-4">
-            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
-                <?= Icon::get('key', 'text-indigo') ?>
-                <span><?= I18n::t('api_card_title') ?></span>
-            </h4>
-            <p class="text-secondary small mb-3"><?= I18n::t('api_card_desc') ?></p>
-            
-            <div class="input-group mb-3">
-                <input type="password" id="apiTokenField" class="form-control tamoza-input font-monospace" value="<?= Helpers::e($user['api_token'] ?? '') ?>" readonly>
-                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" id="toggleApiTokenBtn" title="<?= Helpers::e(I18n::t('toggle_password_tooltip')) ?>">
-                    <?= Icon::get('eye', '', 16) ?>
-                </button>
-                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" data-copy-url="<?= Helpers::e($user['api_token'] ?? '') ?>" title="<?= Helpers::e(I18n::t('copy_token_title')) ?>">
-                    <?= Icon::get('copy', '', 16) ?>
-                </button>
-            </div>
-
-            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=regen_token') ?>" onsubmit="return confirm('<?= Helpers::e(I18n::t('regen_token_confirm')) ?>');">
-                <?= Helpers::csrfInput() ?>
-                <button type="submit" class="btn btn-tamoza-subtle d-inline-flex align-items-center gap-2">
-                    <?= Icon::get('refresh', '', 14) ?>
-                    <span><?= I18n::t('regen_token_btn') ?></span>
-                </button>
-            </form>
-        </div>
-
-        <!-- Emergency Recovery Key Card -->
-        <div class="tamoza-card mb-4">
-            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
-                <?= Icon::get('shield', 'text-warning') ?>
-                <span><?= I18n::t('emergency_card_title') ?></span>
-            </h4>
-            <p class="text-secondary small mb-3"><?= I18n::t('emergency_card_desc') ?></p>
-
-            <div class="input-group mb-2">
-                <input type="password" id="recoveryKeyField" class="form-control tamoza-input font-monospace" value="<?= Helpers::e(Auth::getRecoveryKey()) ?>" readonly>
-                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" id="toggleRecoveryKeyBtn" title="<?= Helpers::e(I18n::t('toggle_password_tooltip')) ?>">
-                    <?= Icon::get('eye', '', 16) ?>
-                </button>
-                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" data-copy-url="<?= Helpers::e(Auth::getRecoveryKey()) ?>" title="<?= Helpers::e(I18n::t('copy_btn')) ?>">
-                    <?= Icon::get('copy', '', 16) ?>
-                </button>
-                <button type="button" class="btn btn-tamoza-secondary d-flex align-items-center justify-content-center px-3" id="downloadRecoveryKeyBtn" title="<?= Helpers::e(I18n::t('download_recovery_key_title')) ?>">
-                    <?= Icon::get('download', '', 16) ?>
-                </button>
-            </div>
-        </div>
-
-        <!-- Public Counter Embed Guide -->
-        <div class="tamoza-card">
-            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
-                <?= Icon::get('link-2', 'text-indigo') ?>
-                <span><?= I18n::t('embed_card_title') ?></span>
-            </h4>
-            <p class="text-secondary small mb-3"><?= I18n::t('embed_card_desc') ?></p>
-
-            <div class="p-3 rounded-4 mb-3 small font-monospace" style="background: rgba(0, 0, 0, 0.2); border: 1px solid var(--tamoza-border);" dir="ltr">
-                &lt;span data-athar-count="<span class="text-primary">YOUR_SLUG</span>" data-type="unique"&gt;&lt;/span&gt;<br>
-                &lt;script src="<?= Helpers::baseUrl('embed.js') ?>" async&gt;&lt;/script&gt;
-            </div>
-
-            <span class="tamoza-badge badge-indigo small">
-                <?= I18n::t('embed_hint') ?>
-            </span>
-        </div>
     </div>
 
-    <!-- Right Column: System Settings & Backup -->
     <div class="col-12 col-lg-6">
-        <!-- General System Settings Form -->
-        <div class="tamoza-card mb-4">
-            <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
-                <?= Icon::get('settings', 'text-indigo') ?>
-                <span><?= I18n::t('engine_settings_title') ?></span>
-            </h4>
-            
-            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=save_settings') ?>">
-                <?= Helpers::csrfInput() ?>
-
-                <div class="mb-4">
-                    <label class="form-label small fw-semibold"><?= I18n::t('uniqueness_window_label') ?></label>
-                    <input type="number" step="0.5" min="1" max="168" name="uniqueness_hours" class="form-control tamoza-input" value="<?= $hoursWindow ?>" required>
-                    <small class="text-secondary d-block mt-1"><?= I18n::t('uniqueness_window_hint') ?></small>
-                </div>
-
-                <div class="mb-4">
-                    <div class="d-flex align-items-center justify-content-between mb-2">
-                        <label class="form-label small fw-semibold mb-0" for="appTimezoneSelect">
-                            <?= I18n::t('app_timezone_label') ?>
-                        </label>
-                        <button type="button" class="btn btn-sm btn-tamoza-secondary d-inline-flex align-items-center gap-1 py-1 px-2" id="detectTimezoneBtn" style="font-size: 11px;">
-                            <?= Icon::get('compass', '', 12) ?>
-                            <span><?= I18n::t('detect_timezone_btn') ?></span>
-                        </button>
-                    </div>
-                    <select name="app_timezone" id="appTimezoneSelect" class="form-select tamoza-input font-monospace">
-                        <?php foreach (Helpers::getTimezoneList() as $tzCode => $tzLabel): ?>
-                            <option value="<?= Helpers::e($tzCode) ?>" <?= $appTimezone === $tzCode ? 'selected' : '' ?>>
-                                <?= Helpers::e($tzLabel) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div class="d-flex align-items-center justify-content-between mt-1">
-                        <small class="text-secondary"><?= I18n::t('app_timezone_hint') ?></small>
-                        <span id="tzDetectedBadge" class="badge bg-success-subtle text-success small d-none" style="font-size: 11px;">
-                            <?= I18n::t('timezone_detected_badge') ?>
-                        </span>
-                    </div>
-                </div>
-
-                <!-- Access & Redirection Security -->
-                <div class="pt-3 border-top mb-4" style="border-color: var(--tamoza-border) !important;">
-                    <h5 class="fw-bold mb-1 d-flex align-items-center gap-2">
-                        <?= Icon::get('shield', 'text-indigo') ?>
-                        <span><?= I18n::t('security_routing_title') ?></span>
-                    </h5>
-                    <p class="text-secondary small mb-3"><?= I18n::t('security_routing_desc') ?></p>
-
-                    <!-- Guest Redirection Toggle Card -->
-                    <div class="p-3 rounded-4 mb-3" style="background: rgba(99, 102, 241, 0.05); border: 1px solid var(--tamoza-border);">
-                        <div class="form-check form-switch mb-0 d-flex align-items-start gap-2 ps-0">
-                            <input class="form-check-input ms-0 me-2" type="checkbox" name="guest_redirect_enabled" id="guestRedirectToggle" value="1" <?= $guestRedirectEnabled ? 'checked' : '' ?> style="cursor: pointer; min-width: 2.25rem;">
-                            <div>
-                                <label class="form-check-label fw-semibold small d-block mb-1" for="guestRedirectToggle" style="cursor: pointer;">
-                                    <?= I18n::t('guest_redirect_toggle_label') ?>
-                                </label>
-                                <div class="text-secondary small" style="font-size: 12px; line-height: 1.5;"><?= I18n::t('guest_redirect_toggle_hint') ?></div>
-                            </div>
-                        </div>
-
-                        <!-- Target Destination URL Input (shown when switch is ON) -->
-                        <div id="guestRedirectUrlContainer" class="mt-3 pt-3 border-top <?= $guestRedirectEnabled ? '' : 'd-none' ?>" style="border-color: var(--tamoza-border) !important;">
-                            <label class="form-label small fw-semibold" for="guestRedirectUrlInput">
-                                <?= I18n::t('guest_redirect_label') ?>
-                            </label>
-                            <input type="url" id="guestRedirectUrlInput" name="guest_redirect_url" class="form-control tamoza-input" placeholder="https://example.com" value="<?= Helpers::e($guestRedirectUrl) ?>" dir="ltr">
-                            <small class="text-secondary d-block mt-1"><?= I18n::t('guest_redirect_hint') ?></small>
-                        </div>
-                    </div>
-
-                    <!-- Custom Admin Entrance Slug -->
-                    <div class="mb-2">
-                        <label class="form-label small fw-semibold"><?= I18n::t('admin_slug_label') ?></label>
-                        <div class="input-group" dir="ltr">
-                            <span class="input-group-text tamoza-input-addon text-secondary small font-monospace"><?= Helpers::baseUrl() ?>/</span>
-                            <input type="text" id="adminLoginSlugInput" name="admin_login_slug" class="form-control tamoza-input font-monospace" placeholder="admin" pattern="[a-zA-Z0-9_\-]{2,40}" value="<?= Helpers::e($adminLoginSlug) ?>" required>
-                            <button type="button" class="btn btn-tamoza-secondary d-inline-flex align-items-center gap-1" id="copyAdminUrlBtn" title="<?= Helpers::e(I18n::t('copy_admin_url_title')) ?>">
-                                <?= Icon::get('copy', '', 14) ?>
-                                <span class="d-none d-sm-inline"><?= I18n::t('copy_btn') ?></span>
-                            </button>
-                        </div>
-                        <small class="text-secondary d-block mt-1" dir="auto"><?= I18n::t('admin_slug_hint') ?></small>
-                    </div>
-                </div>
-
-                <button type="submit" class="btn btn-tamoza-primary px-4"><?= I18n::t('save_settings_btn') ?></button>
-            </form>
-        </div>
-
         <!-- Secure Backup & Restore -->
-        <div class="tamoza-card">
+        <div class="tamoza-card h-100">
             <h4 class="fw-bold mb-3 d-flex align-items-center gap-2">
                 <?= Icon::get('database', 'text-indigo') ?>
                 <span><?= I18n::t('backup_card_title') ?></span>
@@ -299,7 +423,7 @@ $updateInfo = Updater::check();
             </div>
 
             <!-- Restore Backup Form -->
-            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=restore_backup') ?>" enctype="multipart/form-data" onsubmit="return confirm('<?= Helpers::e(I18n::t('restore_warning')) ?>');">
+            <form method="POST" action="<?= Helpers::baseUrl('index.php?action=restore_backup') ?>" enctype="multipart/form-data" data-confirm="<?= Helpers::e(I18n::t('restore_warning')) ?>">
                 <?= Helpers::csrfInput() ?>
                 
                 <label class="form-label small fw-semibold"><?= I18n::t('restore_backup_label') ?></label>
@@ -404,7 +528,7 @@ $updateInfo = Updater::check();
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="btn btn-tamoza-subtle btn-sm px-3" id="updateCancelBtn" data-bs-dismiss="modal"><?= I18n::t('cancel_btn') ?></button>
-                    <button type="button" class="btn btn-tamoza-primary btn-sm px-3 d-none" id="updateReloadBtn" onclick="window.location.reload();">
+                    <button type="button" class="btn btn-tamoza-primary btn-sm px-3 d-none" id="updateReloadBtn">
                         <?= Icon::get('refresh', '', 14) ?>
                         <span><?= I18n::t('reload_platform_btn') ?></span>
                     </button>
@@ -471,7 +595,7 @@ $updateInfo = Updater::check();
                                         <div id="diagMissingListContainer" class="d-none mt-2">
                                             <div id="diagMissingFilesList" class="p-2 rounded-3 font-monospace text-start" dir="ltr" style="background: rgba(0, 0, 0, 0.45); border: 1px solid var(--tamoza-border); max-height: 90px; overflow-y: auto; font-size: 11px; color: #FCA5A5;"></div>
                                         </div>
-                                        <a href="javascript:void(0)" id="toggleMissingFilesBtn" class="d-none small text-primary text-decoration-none mt-1 d-inline-block" style="font-size: 11px;">
+                                        <a href="#" id="toggleMissingFilesBtn" class="d-none small text-primary text-decoration-none mt-1 d-inline-block" style="font-size: 11px;">
                                             <?= I18n::t('diag_view_files') ?>
                                         </a>
                                     </div>
@@ -495,7 +619,7 @@ $updateInfo = Updater::check();
                                         <div id="diagModifiedListContainer" class="d-none mt-2">
                                             <div id="diagModifiedFilesList" class="p-2 rounded-3 font-monospace text-start" dir="ltr" style="background: rgba(0, 0, 0, 0.45); border: 1px solid var(--tamoza-border); max-height: 90px; overflow-y: auto; font-size: 11px; color: #FCD34D;"></div>
                                         </div>
-                                        <a href="javascript:void(0)" id="toggleModifiedFilesBtn" class="d-none small text-primary text-decoration-none mt-1 d-inline-block" style="font-size: 11px;">
+                                        <a href="#" id="toggleModifiedFilesBtn" class="d-none small text-primary text-decoration-none mt-1 d-inline-block" style="font-size: 11px;">
                                             <?= I18n::t('diag_view_files') ?>
                                         </a>
                                     </div>
@@ -515,7 +639,7 @@ $updateInfo = Updater::check();
                                         <div id="diagUntrackedListContainer" class="d-none mt-2">
                                             <div id="diagUntrackedFilesList" class="p-2 rounded-3 font-monospace text-start" dir="ltr" style="background: rgba(0, 0, 0, 0.45); border: 1px solid var(--tamoza-border); max-height: 90px; overflow-y: auto; font-size: 11px; color: #67E8F9;"></div>
                                         </div>
-                                        <a href="javascript:void(0)" id="toggleUntrackedFilesBtn" class="small text-info text-decoration-none mt-1 d-inline-block" style="font-size: 11px;">
+                                        <a href="#" id="toggleUntrackedFilesBtn" class="small text-info text-decoration-none mt-1 d-inline-block" style="font-size: 11px;">
                                             <?= I18n::t('diag_view_files') ?>
                                         </a>
                                     </div>
@@ -589,7 +713,7 @@ $updateInfo = Updater::check();
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" class="btn btn-tamoza-subtle btn-sm px-3" id="rebuildCancelBtn" data-bs-dismiss="modal"><?= I18n::t('cancel_btn') ?></button>
-                    <button type="button" class="btn btn-tamoza-primary btn-sm px-3 d-none" id="rebuildReloadBtn" onclick="window.location.reload();">
+                    <button type="button" class="btn btn-tamoza-primary btn-sm px-3 d-none" id="rebuildReloadBtn">
                         <?= Icon::get('refresh', '', 14) ?>
                         <span><?= I18n::t('reload_platform_btn') ?></span>
                     </button>
@@ -600,8 +724,54 @@ $updateInfo = Updater::check();
     </div>
 </div>
 
-<script>
+<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
+    // 0. Segmented Settings Tabs Controller (persists active tab across saves/reloads)
+    const tabBtns = document.querySelectorAll('[data-settings-tab]');
+    const tabPanels = document.querySelectorAll('[data-settings-panel]');
+    const activateSettingsTab = (tabId) => {
+        const validIds = ['engine', 'security', 'api', 'system'];
+        const target = validIds.includes(tabId) ? tabId : 'engine';
+        tabBtns.forEach(btn => {
+            const isActive = btn.getAttribute('data-settings-tab') === target;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        tabPanels.forEach(panel => {
+            const isActive = panel.getAttribute('data-settings-panel') === target;
+            panel.classList.toggle('d-none', !isActive);
+        });
+        try {
+            sessionStorage.setItem('athar_settings_tab', target);
+            const url = new URL(window.location.href);
+            url.hash = 'tab-' + target;
+            window.history.replaceState(null, '', url.toString());
+        } catch (err) {}
+    };
+    if (tabBtns.length > 0) {
+        const hashTab = window.location.hash.replace(/^#tab-/, '');
+        const storedTab = (() => { try { return sessionStorage.getItem('athar_settings_tab') || ''; } catch (e) { return ''; } })();
+        activateSettingsTab(hashTab || storedTab || 'engine');
+        tabBtns.forEach(btn => {
+            btn.addEventListener('click', () => activateSettingsTab(btn.getAttribute('data-settings-tab')));
+        });
+    }
+
+    // 0b. CSP-safe confirmation & reload bindings
+    document.querySelectorAll('form[data-confirm]').forEach(function (formEl) {
+        formEl.addEventListener('submit', function (e) {
+            const msg = formEl.getAttribute('data-confirm') || '';
+            if (msg && !window.confirm(msg)) {
+                e.preventDefault();
+            }
+        });
+    });
+    ['updateReloadBtn', 'rebuildReloadBtn'].forEach(function (btnId) {
+        document.getElementById(btnId)?.addEventListener('click', function () {
+            window.location.reload();
+        });
+    });
+
     // 1. Password/Key Visibility Toggles
     const eyeIconSvg = <?= json_encode(Icon::get('eye', '', 16)) ?>;
     const eyeOffIconSvg = <?= json_encode(Icon::get('eye-off', '', 16)) ?>;
@@ -675,10 +845,38 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Guest Redirection Switch Toggle Interaction
+    // Guest Redirection Switch Toggle Interaction + Live Admin Slug Status Sync
     const redirectToggle = document.getElementById('guestRedirectToggle');
     const redirectContainer = document.getElementById('guestRedirectUrlContainer');
     const redirectInput = document.getElementById('guestRedirectUrlInput');
+    const adminSlugWrapper = document.getElementById('adminSlugFieldWrapper');
+    const adminSlugBadge = document.getElementById('adminSlugStatusBadge');
+    const adminSlugHint = document.getElementById('adminSlugStatusHint');
+    const adminSlugStatusText = {
+        badgeExclusive: <?= json_encode(I18n::t('admin_slug_badge_exclusive')) ?>,
+        badgeAlias: <?= json_encode(I18n::t('admin_slug_badge_alias')) ?>,
+        hintExclusive: <?= json_encode(I18n::t('admin_slug_hint_exclusive')) ?>,
+        hintAlias: <?= json_encode(I18n::t('admin_slug_hint_alias')) ?>
+    };
+    const syncAdminSlugStatus = (enabled) => {
+        if (adminSlugWrapper) {
+            adminSlugWrapper.classList.toggle('is-locked', !enabled);
+        }
+        if (adminSlugInput) {
+            adminSlugInput.disabled = !enabled;
+        }
+        if (copyAdminBtn) {
+            copyAdminBtn.disabled = !enabled;
+        }
+        if (adminSlugBadge) {
+            adminSlugBadge.textContent = enabled ? adminSlugStatusText.badgeExclusive : adminSlugStatusText.badgeAlias;
+            adminSlugBadge.classList.toggle('badge-success', enabled);
+            adminSlugBadge.classList.toggle('badge-muted', !enabled);
+        }
+        if (adminSlugHint) {
+            adminSlugHint.textContent = enabled ? adminSlugStatusText.hintExclusive : adminSlugStatusText.hintAlias;
+        }
+    };
     if (redirectToggle && redirectContainer) {
         redirectToggle.addEventListener('change', function () {
             if (this.checked) {
@@ -687,6 +885,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 redirectContainer.classList.add('d-none');
             }
+            syncAdminSlugStatus(this.checked);
         });
     }
 
@@ -806,8 +1005,20 @@ document.addEventListener('DOMContentLoaded', function () {
             iconWrapper.style.color = '#818CF8';
             iconWrapper.innerHTML = updateI18n.rocketIcon;
             titleEl.textContent = updateI18n.checkAvailableTitle;
-            let noteHtml = data.release_notes ? ('<div class="mt-2 p-2 rounded-2 small text-start" style="background: rgba(255,255,255,0.06); border: 1px solid var(--tamoza-border); max-height: 90px; overflow-y: auto;">' + (data.release_notes) + '</div>') : '';
-            msgEl.innerHTML = updateI18n.checkAvailableMsg.replace(':version', 'v' + data.latest) + noteHtml;
+            msgEl.textContent = '';
+            const msgTextNode = document.createTextNode(updateI18n.checkAvailableMsg.replace(':version', 'v' + String(data.latest || '')));
+            msgEl.appendChild(msgTextNode);
+            if (data.release_notes) {
+                const noteDiv = document.createElement('div');
+                noteDiv.className = 'mt-2 p-2 rounded-2 small text-start';
+                noteDiv.style.background = 'rgba(255,255,255,0.06)';
+                noteDiv.style.border = '1px solid var(--tamoza-border)';
+                noteDiv.style.maxHeight = '90px';
+                noteDiv.style.overflowY = 'auto';
+                noteDiv.style.whiteSpace = 'pre-wrap';
+                noteDiv.textContent = String(data.release_notes);
+                msgEl.appendChild(noteDiv);
+            }
             actionsEl.innerHTML = `
                 <button type="button" class="btn btn-tamoza-subtle px-3" data-bs-dismiss="modal">${updateI18n.dismissBtnText}</button>
                 <button type="button" class="btn btn-tamoza-primary px-3 d-inline-flex align-items-center gap-1" id="openUpdateFromCheckBtn">
@@ -845,11 +1056,25 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const badgeWrapper = document.getElementById('updateStatusBadgeWrapper');
         if (badgeWrapper) {
+            badgeWrapper.textContent = '';
+            const badgeEl = document.createElement('span');
+            badgeEl.id = 'updateStatusBadge';
             if (data.has_update) {
-                badgeWrapper.innerHTML = '<span id="updateStatusBadge" class="tamoza-badge badge-warning d-inline-flex align-items-center gap-1"><span class="pulse-dot"></span><span>' + <?= json_encode(I18n::t('update_available_badge', ['version' => ':v'])) ?>.replace(':v', 'v' + data.latest) + '</span></span>';
+                badgeEl.className = 'tamoza-badge badge-warning d-inline-flex align-items-center gap-1';
+                const dot = document.createElement('span');
+                dot.className = 'pulse-dot';
+                const label = document.createElement('span');
+                label.textContent = <?= json_encode(I18n::t('update_available_badge', ['version' => ':v'])) ?>.replace(':v', 'v' + String(data.latest || ''));
+                badgeEl.appendChild(dot);
+                badgeEl.appendChild(label);
             } else {
-                badgeWrapper.innerHTML = '<span id="updateStatusBadge" class="tamoza-badge badge-success d-inline-flex align-items-center gap-1">' + <?= json_encode(Icon::get('check-circle', '', 14)) ?> + ' <span>' + updateI18n.upToDate + '</span></span>';
+                badgeEl.className = 'tamoza-badge badge-success d-inline-flex align-items-center gap-1';
+                badgeEl.innerHTML = <?= json_encode(Icon::get('check-circle', '', 14)) ?>;
+                const label = document.createElement('span');
+                label.textContent = updateI18n.upToDate;
+                badgeEl.appendChild(label);
             }
+            badgeWrapper.appendChild(badgeEl);
         }
 
         const dateEl = document.getElementById('updateCheckedDateDisplay');

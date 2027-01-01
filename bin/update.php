@@ -18,16 +18,11 @@ require_once dirname(__DIR__) . '/src/Database.php';
 use AtharLink\Database;
 use AtharLink\Helpers;
 
-// Ensure CLI execution or explicit secret parameter
+// Security: Strictly CLI-only execution (cannot be invoked via web/HTTP)
 if (php_sapi_name() !== 'cli') {
-    $secret = $_GET['secret'] ?? '';
-    $appSecret = function_exists('get_app_secret') ? get_app_secret() : '';
-    if ($secret === '' || !hash_equals($appSecret, $secret)) {
-        header('HTTP/1.1 403 Forbidden');
-        echo "Access Denied: This script must be run via CLI or with a valid secret token.\n";
-        exit;
-    }
+    http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
+    die("Access Denied: This utility can ONLY be executed via the server command line (CLI).\n");
 }
 
 echo "=================================================\n";

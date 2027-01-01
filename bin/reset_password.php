@@ -58,7 +58,10 @@ try {
     $hash = password_hash($newPassword, PASSWORD_BCRYPT);
     $updateStmt = $pdo->prepare("
         UPDATE users 
-        SET password_hash = :p, failed_login_attempts = 0, locked_until = NULL 
+        SET password_hash = :p,
+            failed_login_attempts = 0,
+            locked_until = NULL,
+            session_version = COALESCE(session_version, 1) + 1
         WHERE id = :id
     ");
     $updateStmt->execute([':p' => $hash, ':id' => $user['id']]);

@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: 8pt Logic, Premium Glassmorphism, Centered Layout, Indigo Brand DNA, Dual Language.
  */
@@ -69,7 +74,7 @@ $renderTrendBadge = static function (?array $trend): string {
             <a href="<?= Helpers::baseUrl('index.php?page=overview&period=7d') ?>" class="tamoza-segmented-btn <?= $period === '7d' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_7d')) ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=overview&period=30d') ?>" class="tamoza-segmented-btn <?= $period === '30d' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_30d')) ?></a>
             <a href="<?= Helpers::baseUrl('index.php?page=overview&period=all') ?>" class="tamoza-segmented-btn <?= $period === 'all' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_all')) ?></a>
-            <button type="button" class="tamoza-segmented-btn <?= $period === 'custom' ? 'active' : '' ?>" onclick="var f=document.getElementById('overviewCustomDateForm');f.classList.toggle('d-none');"><?= Helpers::e(I18n::t('filter_custom')) ?></button>
+            <button type="button" id="overviewCustomDateToggleBtn" class="tamoza-segmented-btn <?= $period === 'custom' ? 'active' : '' ?>"><?= Helpers::e(I18n::t('filter_custom')) ?></button>
         </div>
     </div>
 </div>
@@ -579,8 +584,11 @@ $renderTrendBadge = static function (?array $trend): string {
 </div>
 
 <!-- Chart.js (Indigo & Cyan Brand DNA Theme) -->
-<script>
+<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
+    document.getElementById('overviewCustomDateToggleBtn')?.addEventListener('click', function () {
+        document.getElementById('overviewCustomDateForm')?.classList.toggle('d-none');
+    });
     const isEn = <?= json_encode(I18n::getLang() === 'en') ?>;
     const fontFamily = isEn ? '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif' : 'Cairo';
 

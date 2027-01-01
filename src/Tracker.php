@@ -163,7 +163,8 @@ class Tracker
 
         // Set/refresh signed tracking cookie
         $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443);
+            || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)
+            || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
         setcookie(
             $cookieName,
             Helpers::signTrackingValue((string)time()),
@@ -182,6 +183,7 @@ class Tracker
         $rawReferrer = $_SERVER['HTTP_REFERER'] ?? null;
         $referrerDomain = Helpers::extractDomain($rawReferrer);
         $uaInfo = Helpers::parseUserAgent($userAgent);
+        $anonymizeIp = Database::getSetting('anonymize_visitor_ip', '0') === '1';
 
         $clickInsertStmt = $pdo->prepare("
             INSERT INTO clicks (
@@ -197,7 +199,7 @@ class Tracker
         $clickInsertStmt->execute([
             ':lid'      => $linkId,
             ':uniq'     => $isUnique,
-            ':ip'       => $clientIp,
+            ':ip'       => $anonymizeIp ? null : $clientIp,
             ':iph'      => $ipHash,
             ':country'  => $countryCode,
             ':ref'      => $rawReferrer,
@@ -240,15 +242,18 @@ class Tracker
     }
 
     /**
-     * Safe chunked streaming download without memory exhaustion and with SSRF prevention
+     * Safe chunked streaming download with IPv4/IPv6 SSRF protection, DNS-rebinding pinning, and max byte cap
      */
     private static function streamSafeDownload(string $targetUrl): void
     {
-        // 1. Strict SSRF check
-        if (!Helpers::isSafeDestinationUrl($targetUrl)) {
+        // 1. Strict SSRF check across A & AAAA records with pinned destination IP
+        $safeTarget = Helpers::resolveSafeDestination($targetUrl);
+        if ($safeTarget === null) {
             self::renderErrorPage(I18n::t('err_unauthorized_title'), I18n::t('err_unauthorized_desc'), 403);
             return;
         }
+
+        $maxBytes = Helpers::getMaxStreamDownloadBytes();
 
         // Determine filename
         $parsedPath = parse_url($targetUrl, PHP_URL_PATH);
@@ -260,12 +265,99 @@ class Tracker
             }
         }
 
-        // Open remote stream with timeout and safe stream context
+        // 2. Primary Path: cURL with CURLOPT_RESOLVE IP pinning (prevents DNS rebinding TOCTOU)
+        if (function_exists('curl_init')) {
+            $ch = curl_init($targetUrl);
+            $headersSent = false;
+            $bytesSent = 0;
+            $abortedTooLarge = false;
+            $httpStatus = 0;
+
+            $resolveIp = str_contains($safeTarget['ip'], ':') ? '[' . $safeTarget['ip'] . ']' : $safeTarget['ip'];
+            $resolveEntry = $safeTarget['host'] . ':' . $safeTarget['port'] . ':' . $resolveIp;
+
+            $sendDownloadHeaders = static function () use (&$headersSent, $filename): void {
+                if ($headersSent) {
+                    return;
+                }
+                if (ob_get_level()) {
+                    ob_end_clean();
+                }
+                header('Content-Description: File Transfer');
+                header('Content-Type: application/octet-stream');
+                header('Content-Disposition: attachment; filename="' . $filename . '"');
+                header('Content-Transfer-Encoding: binary');
+                header('Expires: 0');
+                header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+                header('Pragma: public');
+                $headersSent = true;
+            };
+
+            curl_setopt_array($ch, [
+                CURLOPT_RESOLVE        => [$resolveEntry],
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_MAXREDIRS      => 0,
+                CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT        => 120,
+                CURLOPT_USERAGENT      => 'AtharLink/1.0 (Safe Download Streamer)',
+                CURLOPT_HEADERFUNCTION => static function ($curl, string $headerLine) use (&$httpStatus, &$abortedTooLarge, $maxBytes): int {
+                    if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $headerLine, $m)) {
+                        $httpStatus = (int)$m[1];
+                    }
+                    if (preg_match('/^Content-Length:\s*(\d+)/i', trim($headerLine), $m)) {
+                        if ((int)$m[1] > $maxBytes) {
+                            $abortedTooLarge = true;
+                            return 0; // Abort transfer before reading body
+                        }
+                    }
+                    return strlen($headerLine);
+                },
+                CURLOPT_WRITEFUNCTION  => static function ($curl, string $chunk) use (&$httpStatus, &$bytesSent, &$abortedTooLarge, $maxBytes, $sendDownloadHeaders): int {
+                    if ($httpStatus < 200 || $httpStatus >= 300) {
+                        return 0;
+                    }
+                    $len = strlen($chunk);
+                    if (($bytesSent + $len) > $maxBytes) {
+                        $abortedTooLarge = true;
+                        return 0;
+                    }
+                    $sendDownloadHeaders();
+                    echo $chunk;
+                    flush();
+                    $bytesSent += $len;
+                    return $len;
+                },
+            ]);
+
+            $ok = curl_exec($ch);
+            curl_close($ch);
+
+            if ($headersSent) {
+                exit;
+            }
+
+            if ($abortedTooLarge) {
+                self::renderErrorPage(I18n::t('err_unauthorized_title'), I18n::t('err_download_failed_desc'), 413);
+                return;
+            }
+
+            if (!$ok || $httpStatus < 200 || $httpStatus >= 300) {
+                self::renderErrorPage(I18n::t('err_download_failed_title'), I18n::t('err_download_failed_desc'), 502);
+                return;
+            }
+
+            $sendDownloadHeaders();
+            exit;
+        }
+
+        // 3. Fallback Path (if cURL is unavailable): bounded stream with follow_location disabled
         $context = stream_context_create([
             'http' => [
                 'method'          => 'GET',
                 'timeout'         => 30,
-                'follow_location' => 0, // Strict SSRF defense: do not follow redirects to private/internal IPs
+                'follow_location' => 0,
                 'user_agent'      => 'AtharLink/1.0 (Safe Download Streamer)'
             ]
         ]);
@@ -276,7 +368,6 @@ class Tracker
             return;
         }
 
-        // Send streaming headers
         if (ob_get_level()) {
             ob_end_clean();
         }
@@ -289,10 +380,16 @@ class Tracker
         header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
         header('Pragma: public');
 
-        // Chunked stream output - never load entire file into memory
-        while (!feof($stream)) {
-            echo fread($stream, 65536); // 64KB chunks
+        $bytesSent = 0;
+        while (!feof($stream) && $bytesSent < $maxBytes) {
+            $chunkSize = min(65536, $maxBytes - $bytesSent);
+            $chunk = fread($stream, $chunkSize);
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            echo $chunk;
             flush();
+            $bytesSent += strlen($chunk);
         }
 
         fclose($stream);
@@ -315,7 +412,17 @@ class Tracker
         $queryLang = $_GET['lang'] ?? null;
         if (in_array($queryLang, ['ar', 'en'], true)) {
             $lang = $queryLang;
-            setcookie('athar_auth_lang', $lang, time() + (86400 * 30), '/');
+            $isSecureCookie = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)
+                || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+            setcookie('athar_auth_lang', $lang, [
+                'expires'  => time() + (86400 * 30),
+                'path'     => '/',
+                'domain'   => '',
+                'secure'   => $isSecureCookie,
+                'httponly' => true,
+                'samesite' => 'Lax'
+            ]);
         } elseif (isset($_COOKIE['athar_auth_lang']) && in_array($_COOKIE['athar_auth_lang'], ['ar', 'en'], true)) {
             $lang = $_COOKIE['athar_auth_lang'];
         } elseif (!empty($link['auth_lang']) && in_array($link['auth_lang'], ['ar', 'en'], true)) {
@@ -425,7 +532,7 @@ class Tracker
                 </form>
             </div>
 
-            <script>
+            <script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
             (function() {
                 const eyeIcon = <?= json_encode(Icon::get('eye', '', 16)) ?>;
                 const eyeOffIcon = <?= json_encode(Icon::get('eye-off', '', 16)) ?>;

@@ -13,6 +13,11 @@ ini_set('log_errors', '1');
 // Set default timezone (can be overridden by system settings)
 date_default_timezone_set('UTC');
 
+// Per-request cryptographic CSP nonce (enables strict script-src without unsafe-inline)
+if (!defined('CSP_NONCE')) {
+    define('CSP_NONCE', base64_encode(random_bytes(16)));
+}
+
 // OWASP Security Headers (Defense-in-depth across all server environments)
 if (!headers_sent() && php_sapi_name() !== 'cli') {
     @header_remove('X-Powered-By');
@@ -30,13 +35,15 @@ if (!headers_sent() && php_sapi_name() !== 'cli') {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains; preload');
     }
 
-    // Content-Security-Policy (CSP) - Hardened (Zero unsafe-eval)
-    header("Content-Security-Policy: default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self';");
+    // Content-Security-Policy (CSP) - Strict Nonce-Based (Zero unsafe-inline / Zero unsafe-eval for scripts)
+    header("Content-Security-Policy: default-src 'self' data: blob:; script-src 'self' 'nonce-" . CSP_NONCE . "' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self';");
 }
 
 // Application Constants (with 12-Factor Environment Variable support)
 define('APP_NAME', getenv('ATHAR_APP_NAME') ?: 'AtharLink');
-define('APP_VERSION', '1.0.21');
+define('APP_VERSION', '1.0.22');
+define('APP_URL', trim((string)(getenv('ATHAR_APP_URL') ?: '')));
+define('ALLOWED_HOSTS', trim((string)(getenv('ATHAR_ALLOWED_HOSTS') ?: '')));
 define('APP_ROOT', dirname(__DIR__));
 define('STORAGE_DIR', getenv('ATHAR_STORAGE_DIR') ?: (APP_ROOT . DIRECTORY_SEPARATOR . 'storage'));
 define('DB_PATH', getenv('ATHAR_DB_PATH') ?: (STORAGE_DIR . DIRECTORY_SEPARATOR . 'athar_database.sqlite'));
@@ -47,9 +54,11 @@ define('RECOVERY_FILE', STORAGE_DIR . DIRECTORY_SEPARATOR . '.recovery_key');
 // Uniqueness Tracking Window (Default: 24 hours in seconds)
 define('DEFAULT_UNIQUENESS_WINDOW', (int)(getenv('ATHAR_UNIQUENESS_WINDOW') ?: 86400));
 
-// Rate Limiting Defaults
+// Rate Limiting & Streaming Defaults
 define('MAX_LOGIN_ATTEMPTS', (int)(getenv('ATHAR_MAX_LOGIN_ATTEMPTS') ?: 5));
 define('LOGIN_LOCKOUT_MINUTES', (int)(getenv('ATHAR_LOGIN_LOCKOUT_MINUTES') ?: 15));
+define('PUBLIC_COUNTER_RATE_LIMIT', (int)(getenv('ATHAR_PUBLIC_COUNTER_RATE_LIMIT') ?: 200)); // Requests per minute per IP for public counter/badge
+define('MAX_STREAM_DOWNLOAD_BYTES', (int)(getenv('ATHAR_MAX_STREAM_DOWNLOAD_BYTES') ?: (200 * 1024 * 1024))); // 200 MB streaming cap for redirect_type=2
 define('SESSION_IDLE_TIMEOUT', (int)(getenv('ATHAR_SESSION_IDLE_TIMEOUT') ?: 7200)); // 2 hours of inactivity in seconds
 
 // Secret Key for Cookie Signing and Hashing
@@ -64,6 +73,7 @@ if (!function_exists('get_app_secret')) {
         $secret = bin2hex(random_bytes(32));
         if (is_dir(STORAGE_DIR) && is_writable(STORAGE_DIR)) {
             @file_put_contents(SECRET_FILE, $secret, LOCK_EX);
+            @chmod(SECRET_FILE, 0600);
         }
         return $secret;
     }
@@ -188,7 +198,7 @@ if (!defined('ATHAR_EXCEPTION_HANDLER_SET')) {
         <div class="icon">⚙️</div>
         <h1>الخدمة تخضع لصيانة سريعة</h1>
         <p>النظام يخضع لعملية معالجة أو ضغط اتصالات مؤقت. كافة بياناتك وروابطك محفوظة بأمان تام وسيعود النظام للعمل خلال ثوانٍ.</p>
-        <button class="btn" onclick="location.reload()">إعادة المحاولة الآن</button>
+        <a class="btn" href="">إعادة المحاولة الآن</a>
     </div>
 </body>
 </html>';

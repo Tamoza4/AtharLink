@@ -12,6 +12,59 @@ document.addEventListener('DOMContentLoaded', function () {
         return fallback;
     }
 
+    // 0. Floating Glass Toast Notification Engine
+    function tamozaToast(message, type) {
+        if (!message) return;
+        const kind = (type === 'error' || type === 'info') ? type : 'success';
+        let stack = document.getElementById('tamozaToastStack');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.id = 'tamozaToastStack';
+            stack.className = 'tamoza-toast-stack';
+            stack.setAttribute('aria-live', 'polite');
+            document.body.appendChild(stack);
+        }
+
+        const toast = document.createElement('div');
+        toast.className = 'tamoza-toast is-' + kind;
+
+        const dot = document.createElement('span');
+        dot.className = 'tamoza-toast-dot';
+
+        const textSpan = document.createElement('span');
+        textSpan.textContent = String(message);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'tamoza-toast-close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.textContent = '×';
+
+        toast.appendChild(dot);
+        toast.appendChild(textSpan);
+        toast.appendChild(closeBtn);
+        stack.appendChild(toast);
+
+        const dismiss = () => {
+            toast.classList.remove('is-visible');
+            setTimeout(() => { toast.remove(); }, 220);
+        };
+
+        closeBtn.addEventListener('click', dismiss);
+        requestAnimationFrame(() => toast.classList.add('is-visible'));
+        setTimeout(dismiss, kind === 'error' ? 5000 : 3200);
+    }
+    window.tamozaToast = tamozaToast;
+
+    // Auto-dispatch server-rendered flash notifications as floating glass toasts
+    document.querySelectorAll('[data-tamoza-toast]').forEach(function (el) {
+        const kind = el.getAttribute('data-tamoza-toast') || 'success';
+        const msg = el.getAttribute('data-toast-msg') || '';
+        if (msg) {
+            tamozaToast(msg, kind);
+        }
+    });
+
     // 1. Theme Management (Dark / Light Mode)
     const storedTheme = localStorage.getItem('athar_theme') || 'dark';
 
@@ -110,6 +163,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     this.innerHTML = checkSvg;
                     this.classList.add('border-success');
                 }
+                tamozaToast(t('copied', 'Copied'), 'success');
 
                 setTimeout(() => {
                     this.innerHTML = originalHtml;

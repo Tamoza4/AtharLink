@@ -30,8 +30,8 @@
         Require all denied
     </FilesMatch>
 
-    # Block direct web access to storage, bin, config, and src directories
-    RewriteRule ^(storage|bin|config|src)/ - [F,L]
+    # Block direct web access to storage, bin, config, src, and views directories
+    RewriteRule ^(storage|bin|config|src|views)/ - [F,L]
 
     # Allow direct access to existing files and directories (.well-known, robots.txt, assets, etc.)
     RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -58,8 +58,7 @@
     # HTTP Strict Transport Security (HSTS)
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" env=HTTPS
 
-    # Content Security Policy (CSP) - Hardened (Zero unsafe-eval)
-    Header always set Content-Security-Policy "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self';"
+    # Content Security Policy (CSP) is emitted dynamically per-request with a cryptographic nonce in config/config.php
 
     # Anti-MIME Sniffing
     Header always set X-Content-Type-Options "nosniff"

@@ -1,15 +1,47 @@
 <?php
 declare(strict_types=1);
 
+if (!defined('APP_ROOT')) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 /**
  * Tamoza UI Standard - Verified: Structured Footer (Split Layout), Centered Container, Dual Language Support.
  */
 
+use AtharLink\Auth;
 use AtharLink\Helpers;
 use AtharLink\I18n;
 use AtharLink\Icon;
+$activePage = $activePage ?? 'overview';
 ?>
 </main>
+
+<?php if (Auth::check()): ?>
+<!-- Mobile Floating Bottom Dock (< 992px) -->
+<nav class="tamoza-mobile-dock d-lg-none" aria-label="Mobile Navigation">
+    <a class="tamoza-dock-item <?= $activePage === 'overview' ? 'active' : '' ?>" href="<?= Helpers::baseUrl() ?>">
+        <?= Icon::get('bar-chart', '', 18) ?>
+        <span><?= Helpers::e(I18n::t('nav_overview')) ?></span>
+    </a>
+    <a class="tamoza-dock-item <?= $activePage === 'links' ? 'active' : '' ?>" href="<?= Helpers::baseUrl('index.php?page=links') ?>">
+        <?= Icon::get('link-2', '', 18) ?>
+        <span><?= Helpers::e(I18n::t('nav_links')) ?></span>
+    </a>
+    <a class="tamoza-dock-item <?= $activePage === 'logs' ? 'active' : '' ?>" href="<?= Helpers::baseUrl('index.php?page=logs') ?>">
+        <?= Icon::get('activity', '', 18) ?>
+        <span><?= Helpers::e(I18n::t('nav_logs')) ?></span>
+    </a>
+    <a class="tamoza-dock-item <?= $activePage === 'settings' ? 'active' : '' ?>" href="<?= Helpers::baseUrl('index.php?page=settings') ?>">
+        <?= Icon::get('settings', '', 18) ?>
+        <span><?= Helpers::e(I18n::t('nav_settings')) ?></span>
+    </a>
+</nav>
+<?php endif; ?>
+
+<!-- Floating Glass Toast Stack -->
+<div id="tamozaToastStack" class="tamoza-toast-stack" aria-live="polite" aria-atomic="true"></div>
 
 <!-- Structured Footer (Clean Layout: Brand, Center Copyright & Social Links) -->
 <footer class="tamoza-footer">
@@ -298,7 +330,7 @@ use AtharLink\Icon;
 <script src="<?= Helpers::baseUrl('assets/js/app.min.js') ?>"></script>
 <script src="<?= Helpers::baseUrl('assets/js/report-card.min.js') ?>"></script>
 
-<script>
+<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 // Modal Data Attribute Binder
 document.addEventListener('DOMContentLoaded', function () {
     const deleteModal = document.getElementById('deleteConfirmModal');

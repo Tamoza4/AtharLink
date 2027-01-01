@@ -20,7 +20,6 @@ $response = [
     'app'       => APP_NAME,
     'version'   => APP_VERSION,
     'checks'    => [
-        'php_version' => PHP_VERSION,
         'storage'     => is_dir(STORAGE_DIR) && is_writable(STORAGE_DIR) ? 'ok' : 'fail',
         'database'    => 'unknown',
         'wal_mode'    => 'unknown',
@@ -41,10 +40,11 @@ try {
     $journal = $pdo->query('PRAGMA journal_mode')->fetchColumn();
     $response['checks']['wal_mode'] = strtolower((string)$journal) === 'wal' ? 'ok' : 'suboptimal (' . $journal . ')';
 } catch (Throwable $e) {
+    error_log('AtharLink Health Check DB Error: ' . $e->getMessage());
     $httpCode = 503;
     $response['status'] = 'degraded';
     $response['checks']['database'] = 'fail';
-    $response['error'] = 'Database connectivity degraded: ' . $e->getMessage();
+    $response['error'] = 'Database connectivity degraded';
 }
 
 if ($response['checks']['storage'] !== 'ok') {

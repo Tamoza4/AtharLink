@@ -1124,7 +1124,12 @@ class LinkManager
         $links = self::getAll();
 
         if ($format === 'json') {
-            return (string)json_encode($links, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $sanitizedLinks = array_map(static function (array $l): array {
+                $l['is_password_protected'] = (!empty($l['password_hash']) || !empty($l['password_plain']));
+                unset($l['password_hash'], $l['password_plain']);
+                return $l;
+            }, $links);
+            return (string)json_encode($sanitizedLinks, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
 
         // CSV format
