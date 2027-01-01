@@ -584,7 +584,7 @@ $renderTrendBadge = static function (?array $trend): string {
 </div>
 
 <!-- Chart.js (Indigo & Cyan Brand DNA Theme) -->
-<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+<script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('overviewCustomDateToggleBtn')?.addEventListener('click', function () {
         document.getElementById('overviewCustomDateForm')?.classList.toggle('d-none');

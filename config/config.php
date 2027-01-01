@@ -41,7 +41,7 @@ if (!headers_sent() && php_sapi_name() !== 'cli') {
 
 // Application Constants (with 12-Factor Environment Variable support)
 define('APP_NAME', getenv('ATHAR_APP_NAME') ?: 'AtharLink');
-define('APP_VERSION', '1.0.22');
+define('APP_VERSION', '1.0.23');
 define('APP_URL', trim((string)(getenv('ATHAR_APP_URL') ?: '')));
 define('ALLOWED_HOSTS', trim((string)(getenv('ATHAR_ALLOWED_HOSTS') ?: '')));
 define('APP_ROOT', dirname(__DIR__));

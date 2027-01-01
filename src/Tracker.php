@@ -487,7 +487,7 @@ class Tracker
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
             <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
             <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/bootstrap.min.css') ?>">
-            <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css') ?>">
+            <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css?v=' . APP_VERSION) ?>">
             <style>
                 body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; margin: 0; }
                 .tamoza-prompt-box { position: relative; width: 100%; max-width: 440px; background: #161A23 !important; border: 1px solid var(--tamoza-border); border-radius: var(--tamoza-radius-lg); box-shadow: 0 20px 45px rgba(0,0,0,0.4); padding: 40px 32px; text-align: center; }
@@ -532,7 +532,7 @@ class Tracker
                 </form>
             </div>
 
-            <script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+            <script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
             (function() {
                 const eyeIcon = <?= json_encode(Icon::get('eye', '', 16)) ?>;
                 const eyeOffIcon = <?= json_encode(Icon::get('eye-off', '', 16)) ?>;
@@ -578,7 +578,7 @@ class Tracker
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
             <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
             <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/bootstrap.min.css') ?>">
-            <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css') ?>">
+            <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css?v=' . APP_VERSION) ?>">
             <style>
                 body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; margin: 0; }
                 .tamoza-error-box { width: 100%; max-width: 480px; background: var(--tamoza-surface-card); backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%); border: 1px solid var(--tamoza-border); border-radius: var(--tamoza-radius-lg); box-shadow: 0 20px 40px rgba(0,0,0,0.25); padding: 48px 32px; text-align: center; }

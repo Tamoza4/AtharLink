@@ -724,7 +724,7 @@ $updateInfo = Updater::check();
     </div>
 </div>
 
-<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+<script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
     // 0. Segmented Settings Tabs Controller (persists active tab across saves/reloads)
     const tabBtns = document.querySelectorAll('[data-settings-tab]');

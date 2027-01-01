@@ -1,7 +1,7 @@
 {
-    "version": "1.0.22",
+    "version": "1.0.23",
     "release_date": "2027-01-01",
-    "name": "AtharLink v1.0.22",
-    "changelog": "Major Security Hardening & Dashboard UI Upgrade: Strict nonce-based CSP, AES-256-GCM encrypted API tokens, session invalidation on password reset, SSRF IP-pinned Force Download & Host protection, GDPR IP privacy mode, public counter rate limiting, safer backup restore preserving credentials & access settings, segmented Settings workspace, floating glass toasts, Links quick-filter strip, chart empty states, and mobile navigation dock.",
+    "name": "AtharLink v1.0.23",
+    "changelog": "Cloudflare Rocket Loader & Cache Hotfix: Added data-cfasync=\"false\" to all script tags so Rocket Loader preserves CSP nonces and chart/UI scripts execute reliably, and added ?v=APP_VERSION cache-busting to app.css, app.min.js, and report-card.min.js.",
     "min_php": "8.2"
 }

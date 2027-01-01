@@ -424,7 +424,7 @@ $getActionBadge = function (string $action): array {
     </div>
 </div>
 
-<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+<script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
     const detailsModalElement = document.getElementById('logDetailsModal');
     if (!detailsModalElement) return;

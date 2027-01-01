@@ -38,10 +38,10 @@ $allChecksPassed = $phpVersionOk && $sqliteOk && $storageWritable;
 
     <!-- Stylesheets -->
     <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/bootstrap.min.css') ?>">
-    <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css') ?>">
+    <link rel="stylesheet" href="<?= Helpers::baseUrl('assets/css/app.css?v=' . APP_VERSION) ?>">
 
     <!-- Global Client Localization Context -->
-    <script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+    <script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
         window.__i18n = {
             lang: <?= json_encode($lang) ?>,
             dir: <?= json_encode($dir) ?>,
@@ -147,6 +147,6 @@ $allChecksPassed = $phpVersionOk && $sqliteOk && $storageWritable;
     <?php endif; ?>
 </div>
 
-<script src="<?= Helpers::baseUrl('assets/js/app.min.js') ?>"></script>
+<script data-cfasync="false" src="<?= Helpers::baseUrl('assets/js/app.min.js?v=' . APP_VERSION) ?>"></script>
 </body>
 </html>

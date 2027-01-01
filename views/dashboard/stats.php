@@ -324,7 +324,7 @@ $renderTrendBadge = static function (?array $trend): string {
     </div>
 </div>
 
-<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+<script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('statsCustomDateToggleBtn')?.addEventListener('click', function () {
         document.getElementById('statsCustomDateForm')?.classList.toggle('d-none');

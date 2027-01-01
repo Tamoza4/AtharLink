@@ -324,13 +324,13 @@ $activePage = $activePage ?? 'overview';
 </div>
 
 <!-- Scripts -->
-<script src="<?= Helpers::baseUrl('assets/js/bootstrap.bundle.min.js') ?>"></script>
-<script src="<?= Helpers::baseUrl('assets/js/chart.min.js') ?>"></script>
-<script src="<?= Helpers::baseUrl('assets/js/qrcode.min.js') ?>"></script>
-<script src="<?= Helpers::baseUrl('assets/js/app.min.js') ?>"></script>
-<script src="<?= Helpers::baseUrl('assets/js/report-card.min.js') ?>"></script>
+<script data-cfasync="false" src="<?= Helpers::baseUrl('assets/js/bootstrap.bundle.min.js') ?>"></script>
+<script data-cfasync="false" src="<?= Helpers::baseUrl('assets/js/chart.min.js') ?>"></script>
+<script data-cfasync="false" src="<?= Helpers::baseUrl('assets/js/qrcode.min.js') ?>"></script>
+<script data-cfasync="false" src="<?= Helpers::baseUrl('assets/js/app.min.js?v=' . APP_VERSION) ?>"></script>
+<script data-cfasync="false" src="<?= Helpers::baseUrl('assets/js/report-card.min.js?v=' . APP_VERSION) ?>"></script>
 
-<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+<script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 // Modal Data Attribute Binder
 document.addEventListener('DOMContentLoaded', function () {
     const deleteModal = document.getElementById('deleteConfirmModal');

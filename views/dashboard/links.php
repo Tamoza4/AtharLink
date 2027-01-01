@@ -637,7 +637,7 @@ foreach ($links as $lItem) {
     </div>
 </div>
 
-<script nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
+<script data-cfasync="false" nonce="<?= Helpers::e(Helpers::cspNonce()) ?>">
 // Bind data to Edit Modal including Clicks, Passwords and Auth Language
 document.addEventListener('DOMContentLoaded', function () {
     const eyeIconSvg = <?= json_encode(Icon::get('eye', '', 16)) ?>;
